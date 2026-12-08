@@ -1,7 +1,18 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, ApiError, type Car, type CarsConfig, type Device, type EventRow, type TpmsThresholds } from '../lib/api';
-  import { DEFAULT_THRESHOLDS, UNITS, isTpms, loadUnit, saveUnit, type PressureUnit } from '../lib/tpms';
+  import {
+    DEFAULT_THRESHOLDS,
+    UNITS,
+    isTpms,
+    loadUnit,
+    matchDevice,
+    pressurePoints,
+    readingKpa,
+    saveUnit,
+    type PressurePoint,
+    type PressureUnit,
+  } from '../lib/tpms';
   import CarCard from './CarCard.svelte';
   import CarEditor from './CarEditor.svelte';
   import { CHART_FIELDS, deviceTitle, readings, series } from '../lib/sensors';
@@ -38,16 +49,35 @@
   let draftT = $state<TpmsThresholds>({ ...DEFAULT_THRESHOLDS });
   let carErr = $state<string | null>(null);
   let carBusy = $state(false);
+  /** Last 24 h of pressures for each sensor fitted to a car, newest first. */
+  let tyreHistory = $state<Record<number, PressurePoint[]>>({});
 
   async function loadCars() {
     try {
       const [cfg, devs] = await Promise.all([api.cars(), api.devices('rtl_433')]);
       cars = cfg;
       tpms = devs.filter(isTpms).sort((a, b) => b.last_seen - a.last_seen);
+      await loadTyreHistory();
     } catch (e) {
       // Without sensor access there's nothing to show; the sensor cards say so.
       if (!(e instanceof ApiError && e.status === 403)) carErr = e instanceof Error ? e.message : String(e);
     }
+  }
+
+  /** Fetch the day's readings for the fitted sensors (for each tyre's high and low). */
+  async function loadTyreHistory() {
+    if (!cars) return;
+    const since = Date.now() - DAY;
+    const ids = new Set<number>();
+    for (const c of cars.cars) {
+      for (const t of Object.values(c.tyres)) {
+        const d = matchDevice(t, tpms);
+        if (d) ids.add(d.id);
+      }
+    }
+    const list = [...ids];
+    const evs = await Promise.all(list.map((id) => api.deviceEvents(id, { since, limit: 5000 }).catch(() => [])));
+    tyreHistory = Object.fromEntries(list.map((id, i) => [id, pressurePoints(evs[i])]));
   }
 
   function setUnit(u: PressureUnit) {
@@ -82,7 +112,10 @@
     const list = c.id
       ? cars.cars.map((x) => (x.id === c.id ? c : strip(x)))
       : [...cars.cars.map(strip), c];
-    if (await storeCars({ ...cars, cars: list })) editingCar = null;
+    if (await storeCars({ ...cars, cars: list })) {
+      editingCar = null;
+      loadTyreHistory();
+    }
   }
 
   async function deleteCar(c: Car) {
@@ -142,6 +175,12 @@
       if (j >= 0) tpms.splice(j, 1);
       tpms.unshift(device);
       now = Date.now();
+      const kpa = readingKpa(event.data);
+      const h = tyreHistory[device.id];
+      if (h && kpa !== null) {
+        const cutoff = now - DAY;
+        tyreHistory[device.id] = [{ t: event.ts, kpa }, ...h.filter((p) => p.t >= cutoff && p.t !== event.ts)];
+      }
     }
     const i = devices.findIndex((d) => d.id === device.id);
     if (i < 0) return;
@@ -283,7 +322,7 @@
             <input type="number" bind:value={draftT.red_pct} min="2" max="90" step="1" required />% below</label
           >
           <label
-            ><span class="swatch red"></span>Red when no reading for
+            >Fade readings older than
             <input type="number" bind:value={draftT.stale_min} min="1" max="10080" step="1" required />minutes</label
           >
           <div class="actions">
@@ -339,6 +378,7 @@
                 {unit}
                 {now}
                 {isAdmin}
+                history={tyreHistory}
                 onedit={() => (editingCar = c)}
                 {onopen}
               />

@@ -62,7 +62,7 @@ pub struct Thresholds {
     pub amber_pct: f64,
     /// Red when this many percent below.
     pub red_pct: f64,
-    /// Red when no reading for this many minutes.
+    /// Readings older than this many minutes are shown faded (not a warning).
     pub stale_min: u32,
 }
 

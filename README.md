@@ -330,10 +330,13 @@ The **Dashboard** can show your cars with the TPMS sensor on each tyre:
   ID (as rtl_433 prints it, often also on the sensor). A sensor belongs to one tyre: picking it
   again moves it.
 - Each car is drawn from above with every tyre's pressure, temperature (if the sensor sends
-  it) and the age of its reading. A tyre turns **amber** when it's 10 % or more below its
-  recommended pressure and **red** at 20 % or more, or when nothing has been heard from it for
-  30 minutes (or ever). The car's card sums up the warnings. **Warnings…** changes the three
-  limits.
+  it), its highest and lowest pressure in the last 24 h, and the age of its reading. A tyre turns **amber** when its last reading is 10 % or more
+  below its recommended pressure and **red** at 20 % or more; the car's card sums up the
+  warnings. Sensors sleep while the car is parked, so a quiet sensor isn't a warning: readings
+  older than 30 minutes are just shown faded, and a sensor not heard yet stays grey.
+  **Warnings…** changes the three limits.
+- On the **Sensors** tab, a sensor fitted to a car is badged with the car, its registration
+  and the tyre (e.g. *Toyota · GU15 RUO · FR*), and its details say *Fitted to*.
 - **PSI / kPa / bar** switches the unit for display and entry (remembered per browser);
   pressures are stored in kPa. Readings arrive in whatever unit the sensor uses and are
   converted.

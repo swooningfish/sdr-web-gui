@@ -64,11 +64,15 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
     await expect(card).toBeVisible();
     await expect(card.locator('.reg')).toHaveText('SD26 SIM');
 
-    // Every tyre gets a reading within a transmission period or two.
+    // Every tyre gets a fresh reading within a transmission period or two
+    // (readings left from an earlier run are only faded, not missing).
+    for (const w of ['fl', 'fr', 'rl', 'rr', 'spare']) {
+      await expect(card.locator(`[data-wheel="${w}"]`)).toHaveAttribute('data-stale', 'false', { timeout: 60_000 });
+    }
     const rl = card.locator('[data-wheel="rl"]');
-    await expect(rl).toHaveAttribute('data-level', 'amber', { timeout: 60_000 });
+    await expect(rl).toHaveAttribute('data-level', 'amber');
     for (const w of ['fl', 'fr', 'rr', 'spare']) {
-      await expect(card.locator(`[data-wheel="${w}"]`)).toHaveAttribute('data-level', 'ok', { timeout: 60_000 });
+      await expect(card.locator(`[data-wheel="${w}"]`)).toHaveAttribute('data-level', 'ok');
     }
     // Rear left runs ~27 psi against 32: about 16 % low.
     await expect(rl).toContainText(/2[67]\.\d\s*PSI/);
@@ -77,6 +81,16 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
     await expect(card).toHaveAttribute('data-level', 'amber');
     await expect(card.locator('[data-wheel="fl"]')).toContainText(/°C/);
     await expect(card.locator('[data-wheel="fl"]')).toContainText(/s ago|min ago/);
+    // Each tyre's high and low over the last 24 h.
+    await expect(rl.getByTestId('tyre-range')).toContainText(/▲\s*2[67]\.\d\s*▼\s*2[67]\.\d/);
+
+    // The Sensors page says which car and tyre each sensor is on.
+    await page.locator('nav').getByRole('button', { name: 'Sensors', exact: true }).click();
+    const row = page.locator('tr').filter({ hasText: '5b1d0a03' });
+    await expect(row.getByTestId('sensor-car')).toHaveText('Sim Fiesta · SD26 SIM · RL');
+    await row.getByRole('button').filter({ hasText: /Ford/ }).first().click();
+    await expect(page.getByTestId('sensor-fitted')).toHaveText('Sim Fiesta (SD26 SIM), rear left');
+    await page.locator('nav').getByRole('button', { name: 'Dashboard', exact: true }).click();
 
     // Units: kPa, then bar, and the choice sticks across a reload.
     const units = page.getByRole('group', { name: 'Pressure unit' });

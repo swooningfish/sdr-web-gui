@@ -103,6 +103,52 @@ export function matchDevice(tyre: Tyre | undefined, devices: Device[]): Device |
   return best;
 }
 
+/** Which car and tyre a heard sensor is fitted to, if any. */
+export function fittedTo(d: Device, cars: Car[]): { car: Car; wheel: (typeof WHEELS)[number] } | null {
+  const id = d.dev_id?.toLowerCase();
+  if (!id) return null;
+  for (const car of cars) {
+    for (const w of WHEELS) {
+      const t = car.tyres[w.id];
+      if (t?.sensor?.toLowerCase() === id && (!t.model || t.model === d.model)) return { car, wheel: w };
+    }
+  }
+  return null;
+}
+
+/** "Toyota (GU15 RUO), front left". */
+export function fittedText(f: { car: Car; wheel: (typeof WHEELS)[number] }): string {
+  const where = f.wheel.id === 'spare' ? 'spare' : f.wheel.long.toLowerCase();
+  return `${f.car.name}${f.car.reg ? ` (${f.car.reg})` : ''}, ${where}`;
+}
+
+export interface PressurePoint {
+  t: number;
+  kpa: number;
+}
+
+/** Tyre pressures from a device's events (newest first, as the API gives them). */
+export function pressurePoints(events: { ts: number; data: Json }[]): PressurePoint[] {
+  const out: PressurePoint[] = [];
+  for (const e of events) {
+    const kpa = readingKpa(e.data);
+    if (kpa !== null) out.push({ t: e.ts, kpa });
+  }
+  return out;
+}
+
+/** Highest and lowest pressure since `since`, with when each was; null with no readings. */
+export function pressureRange(points: PressurePoint[], since: number): { lo: PressurePoint; hi: PressurePoint } | null {
+  let lo: PressurePoint | null = null;
+  let hi: PressurePoint | null = null;
+  for (const p of points) {
+    if (p.t < since) continue;
+    if (!lo || p.kpa < lo.kpa) lo = p;
+    if (!hi || p.kpa > hi.kpa) hi = p;
+  }
+  return lo && hi ? { lo, hi } : null;
+}
+
 /** Recommended pressure for a tyre (kPa): its own, else its axle's; the spare
  * goes by the rear axle unless given one. */
 export function recommendedKpa(car: Car, wheel: Wheel): number {
@@ -115,16 +161,21 @@ export type Level = 'ok' | 'amber' | 'red' | 'none';
 
 export interface TyreStatus {
   level: Level;
-  /** Why, in a few words ("12 % low", "No reading for 45 min"). */
+  /** Why, in a few words ("12 % low", "Waiting for a reading"). */
   reason: string;
   /** Percent below recommended (negative = above); null without a reading. */
   belowPct: number | null;
+  /** The reading is older than `stale_min`: shown faded, not as a warning
+   * (a parked car's sensors go quiet; that's not a fault). */
+  stale: boolean;
 }
 
 /**
- * Warning level for one tyre. No sensor: 'none'. No reading ever, or none
- * within `stale_min`: red. Otherwise by how far below the recommended
- * pressure it is: at least `red_pct` red, at least `amber_pct` amber.
+ * Warning level for one tyre, by how far its last reading is below the
+ * recommended pressure: at least `red_pct` red, at least `amber_pct` amber.
+ * No sensor, or nothing heard from it yet: 'none'. A reading older than
+ * `stale_min` keeps its level but is marked stale; going quiet is never a
+ * warning by itself (sensors sleep while the car is parked).
  */
 export function tyreStatus(
   reading: { kpa: number | null; at: number } | null,
@@ -133,25 +184,18 @@ export function tyreStatus(
   now: number,
   hasSensor = true,
 ): TyreStatus {
-  if (!hasSensor) return { level: 'none', reason: 'No sensor', belowPct: null };
-  if (!reading || reading.kpa === null) return { level: 'red', reason: 'No reading yet', belowPct: null };
-  const quietMin = (now - reading.at) / 60_000;
-  const belowPct = ((recommended - reading.kpa) / recommended) * 100;
-  if (quietMin > t.stale_min) {
-    return { level: 'red', reason: `No reading for ${quietFor(quietMin)}`, belowPct };
+  if (!hasSensor) return { level: 'none', reason: 'No sensor', belowPct: null, stale: false };
+  if (!reading || reading.kpa === null) {
+    return { level: 'none', reason: 'Waiting for a reading', belowPct: null, stale: false };
   }
+  const stale = (now - reading.at) / 60_000 > t.stale_min;
+  const belowPct = ((recommended - reading.kpa) / recommended) * 100;
   // Rounded so what's shown ("10 % low") agrees with the colour.
   const pct = Math.round(belowPct * 10) / 10;
   const low = `${Math.round(pct)} % low`;
-  if (pct >= t.red_pct) return { level: 'red', reason: low, belowPct };
-  if (pct >= t.amber_pct) return { level: 'amber', reason: low, belowPct };
-  return { level: 'ok', reason: 'OK', belowPct };
-}
-
-function quietFor(min: number): string {
-  if (min < 120) return `${Math.round(min)} min`;
-  if (min < 48 * 60) return `${Math.round(min / 60)} h`;
-  return `${Math.round(min / 1440)} days`;
+  if (pct >= t.red_pct) return { level: 'red', reason: low, belowPct, stale };
+  if (pct >= t.amber_pct) return { level: 'amber', reason: low, belowPct, stale };
+  return { level: 'ok', reason: 'OK', belowPct, stale };
 }
 
 const RANK: Record<Level, number> = { none: 0, ok: 1, amber: 2, red: 3 };

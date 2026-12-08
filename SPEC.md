@@ -262,12 +262,14 @@ Along the way (from requests during the build, and Greg's own commits):
 - **Cars (TPMS):** cars on the dashboard with a TPMS sensor per tyre (FL, FR, RL, RR,
   optional spare), picked from the sensors rtl_433 has heard or typed in; one tyre per sensor.
   Recommended front/rear pressures (per-tyre override) are entered by hand: no reliable free
-  registration lookup exists. Top-down car outline with each tyre's pressure, temperature
-  and age of reading; amber at ≥ 10 % below recommended, red at ≥ 20 % or no reading for
-  30 min (all configurable). PSI/kPa/bar per browser, stored in kPa. One JSON value in
+  registration lookup exists. Top-down car outline with each tyre's pressure, temperature,
+  24 h high/low and age of reading; amber at ≥ 10 % below recommended, red at ≥ 20 %, by the last
+  reading; readings older than 30 min are faded, never flagged, as sensors sleep while
+  parked (all configurable). PSI/kPa/bar per browser, stored in kPa. One JSON value in
   `settings` (`tpms_cars`, `crate::cars`), `GET/PUT /api/cars`; units and warnings in
   `web/src/lib/tpms.ts`. Simulator: a car's five Ford TPMS sensors (FSK Manchester, 52 µs)
-  on 433.92 MHz every 20 s, rear left soft.
+  on 433.92 MHz every 20 s, rear left soft. The Sensors tab badges a fitted sensor with its
+  car, registration and tyre.
 - **APRS:** home (station location) marker and "centre on home"; multi-select delete.
 - **SSTV:** multi-select gallery with ZIP download and bulk delete.
 - **Passes:** stop a test or real pass; station location by place/postcode search

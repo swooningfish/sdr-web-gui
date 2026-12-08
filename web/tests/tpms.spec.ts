@@ -13,6 +13,10 @@ import {
   toKpa,
   tyreStatus,
   worstLevel,
+  fittedText,
+  fittedTo,
+  pressurePoints,
+  pressureRange,
 } from '../src/lib/tpms';
 
 test.beforeEach(({}, info) => {
@@ -69,14 +73,18 @@ test('warning thresholds', () => {
   expect(tyreStatus(at(180.02), 200, t, now).level).toBe('amber');
 });
 
-test('stale and missing sensors', () => {
-  expect(tyreStatus(at(200, 30), 200, t, now).level).toBe('ok'); // just within
-  expect(tyreStatus(at(200, 31), 200, t, now)).toMatchObject({ level: 'red', reason: 'No reading for 31 min' });
-  expect(tyreStatus(at(200, 180), 200, t, now).reason).toBe('No reading for 3 h');
-  expect(tyreStatus(at(200, 31), 200, { ...t, stale_min: 60 }, now).level).toBe('ok');
-  expect(tyreStatus(null, 200, t, now)).toMatchObject({ level: 'red', reason: 'No reading yet' });
-  expect(tyreStatus(at(null), 200, t, now).level).toBe('red');
-  expect(tyreStatus(null, 200, t, now, false).level).toBe('none');
+test('quiet and missing sensors are not warnings', () => {
+  expect(tyreStatus(at(200, 30), 200, t, now)).toMatchObject({ level: 'ok', stale: false }); // just within
+  // Older readings are only marked stale; the level still follows the pressure.
+  expect(tyreStatus(at(200, 31), 200, t, now)).toMatchObject({ level: 'ok', reason: 'OK', stale: true });
+  expect(tyreStatus(at(200, 180), 200, t, now)).toMatchObject({ level: 'ok', stale: true });
+  expect(tyreStatus(at(165, 180), 200, t, now)).toMatchObject({ level: 'amber', reason: '18 % low', stale: true });
+  expect(tyreStatus(at(150, 600), 200, t, now)).toMatchObject({ level: 'red', stale: true });
+  expect(tyreStatus(at(200, 31), 200, { ...t, stale_min: 60 }, now).stale).toBe(false);
+  // Never heard: neutral, not red.
+  expect(tyreStatus(null, 200, t, now)).toMatchObject({ level: 'none', reason: 'Waiting for a reading' });
+  expect(tyreStatus(at(null), 200, t, now).level).toBe('none');
+  expect(tyreStatus(null, 200, t, now, false)).toMatchObject({ level: 'none', reason: 'No sensor' });
   expect(worstLevel(['none', 'ok', 'amber', 'ok'])).toBe('amber');
   expect(worstLevel(['ok', 'red', 'amber'])).toBe('red');
   expect(worstLevel(['none', 'none'])).toBe('none');
@@ -103,4 +111,40 @@ test('recommended pressures and sensor matching', () => {
   expect(matchDevice({ sensor: '5b1d0a04', model: 'Ford' }, devices)?.id).toBe(1);
   expect(matchDevice(car.tyres.spare, devices)).toBeNull();
   expect(matchDevice(undefined, devices)).toBeNull();
+});
+
+test('which car and tyre a sensor is on', () => {
+  const car: Car = {
+    id: 1,
+    name: 'Toyota',
+    reg: 'GU15 RUO',
+    front_kpa: 230,
+    rear_kpa: 230,
+    tyres: { fr: { sensor: '0a1b2c3d', model: 'Toyota' }, spare: { sensor: 'ffee' } },
+  };
+  const dev = (dev_id: string | null, model: string) => ({ dev_id, model }) as never;
+  const fr = fittedTo(dev('0A1B2C3D', 'Toyota'), [car]);
+  expect(fr?.wheel.id).toBe('fr');
+  expect(fittedText(fr!)).toBe('Toyota (GU15 RUO), front right');
+  expect(fittedTo(dev('0a1b2c3d', 'Ford'), [car])).toBeNull(); // same ID, other make
+  expect(fittedText(fittedTo(dev('ffee', 'Schrader'), [{ ...car, reg: '' }])!)).toBe('Toyota, spare');
+  expect(fittedTo(dev(null, 'Toyota'), [car])).toBeNull();
+});
+
+test('high and low pressure over a window', () => {
+  const pts = pressurePoints([
+    { ts: 5000, data: { pressure_kPa: 220 } },
+    { ts: 4000, data: { pressure_PSI: 30 } }, // 206.8 kPa
+    { ts: 3000, data: { temperature_C: 9 } }, // no pressure: skipped
+    { ts: 2000, data: { pressure_kPa: 231 } },
+    { ts: 1000, data: { pressure_kPa: 190 } },
+  ]);
+  expect(pts.map((p) => p.t)).toEqual([5000, 4000, 2000, 1000]);
+  const r = pressureRange(pts, 1500)!;
+  expect(r.hi).toEqual({ t: 2000, kpa: 231 });
+  expect(r.lo.t).toBe(4000);
+  expect(r.lo.kpa).toBeCloseTo(206.84, 2);
+  expect(pressureRange(pts, 0)!.lo.kpa).toBe(190); // the older low counts with a longer window
+  expect(pressureRange(pts, 6000)).toBeNull();
+  expect(pressureRange([], 0)).toBeNull();
 });

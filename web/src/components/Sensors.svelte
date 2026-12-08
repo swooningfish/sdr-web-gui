@@ -4,6 +4,7 @@
     api,
     ApiError,
     type Device,
+    type Car,
     type DevicePatch,
     type DeviceSeries,
     type EventRow,
@@ -22,6 +23,7 @@
     readings,
     series,
   } from '../lib/sensors';
+  import { fittedText, fittedTo } from '../lib/tpms';
   import TimeChart from './TimeChart.svelte';
   import DeviceIdent from './DeviceIdent.svelte';
   import PacketDebug from './PacketDebug.svelte';
@@ -108,6 +110,9 @@
   let busy = $state(false);
 
   const selected = $derived(devices.find((d) => d.id === selectedId) ?? null);
+  /** Cars on the dashboard, to show which tyre a TPMS sensor is on. */
+  let cars = $state<Car[]>([]);
+  const selFitted = $derived(selected ? fittedTo(selected, cars) : null);
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
     return devices.filter(
@@ -277,9 +282,15 @@
 
   async function load() {
     try {
-      const [d, ev, i] = await Promise.all([api.devices('rtl_433'), api.events(50, 'rtl_433'), api.rtl433()]);
+      const [d, ev, i, c] = await Promise.all([
+        api.devices('rtl_433'),
+        api.events(50, 'rtl_433'),
+        api.rtl433(),
+        api.cars().catch(() => null),
+      ]);
       devices = d;
       info = i;
+      cars = c?.cars ?? [];
       const byId = new Map(d.map((x) => [x.id, x]));
       feed = ev.flatMap((event) => {
         const device = byId.get(event.device_id);
@@ -645,6 +656,14 @@
                       {deviceTitle(d)}
                     </button>
                     {#if d.dash_pos !== null}<span class="badge" title="On the dashboard">dashboard</span>{/if}
+                    {#if cars.length > 0}
+                      {@const fit = fittedTo(d, cars)}
+                      {#if fit}
+                        <span class="badge car" title="Tyre sensor: {fittedText(fit)}" data-testid="sensor-car"
+                          >{fit.car.name}{fit.car.reg ? ` · ${fit.car.reg}` : ''} · {fit.wheel.label}</span
+                        >
+                      {/if}
+                    {/if}
                     <div><DeviceIdent device={d} showModel={!!d.name} /></div>
                   </td>
                   <td class="readings">{readings(r).slice(0, 4).join(' · ')}</td>
@@ -698,6 +717,7 @@
             </dd>
             {#if selected.channel}<dt>Channel</dt><dd>{selected.channel}</dd>{/if}
             {#if selected.kind}<dt>Type</dt><dd>{selected.kind}</dd>{/if}
+            {#if selFitted}<dt>Fitted to</dt><dd data-testid="sensor-fitted">{fittedText(selFitted)}</dd>{/if}
             <dt>First heard</dt><dd>{new Date(selected.first_seen).toLocaleString()}</dd>
             <dt>Readings</dt><dd>{selected.count}</dd>
             {#if selRssi !== null}
@@ -1045,6 +1065,11 @@
     border-radius: 999px;
     color: var(--muted);
     font-size: 11px;
+  }
+  .badge.car {
+    color: var(--text);
+    border-color: var(--accent);
+    white-space: nowrap;
   }
   dd {
     margin: 0;

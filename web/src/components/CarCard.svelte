@@ -5,12 +5,14 @@
     WHEELS,
     formatPressure,
     matchDevice,
+    pressureRange,
     readingKpa,
     readingTempC,
     recommendedKpa,
     tyreStatus,
     unitInfo,
     worstLevel,
+    type PressurePoint,
     type PressureUnit,
   } from '../lib/tpms';
 
@@ -21,6 +23,7 @@
     unit,
     now,
     isAdmin,
+    history = {},
     onedit,
     onopen,
   }: {
@@ -30,6 +33,8 @@
     unit: PressureUnit;
     now: number;
     isAdmin: boolean;
+    /** Each fitted sensor's pressures over the last 24 h (by device id). */
+    history?: Record<number, PressurePoint[]>;
     onedit: () => void;
     onopen: (id: number) => void;
   } = $props();
@@ -48,6 +53,7 @@
         kpa,
         temp: dev ? readingTempC(dev.last_data) : null,
         battery: dev?.last_data.battery_ok,
+        range: dev ? pressureRange(history[dev.id] ?? [], now - 24 * 3600_000) : null,
         rec,
         status,
       };
@@ -59,16 +65,26 @@
   const shown = $derived(tyres.filter((t) => t.id !== 'spare' || showSpare));
   const level = $derived(worstLevel(shown.map((t) => t.status.level)));
   const warnings = $derived(shown.filter((t) => t.status.level === 'amber' || t.status.level === 'red'));
+  const heard = $derived(shown.filter((t) => t.kpa !== null));
+  /** Every reading is old: the car's probably parked away or asleep. */
+  const allStale = $derived(heard.length > 0 && heard.every((t) => t.status.stale));
+  const lastHeard = $derived(Math.max(0, ...heard.map((t) => t.dev?.last_seen ?? 0)));
   const fitted = $derived(shown.filter((t) => t.tyre?.sensor).length);
   const u = $derived(unitInfo(unit));
+
+  function at(t: number): string {
+    return new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  }
 </script>
 
 {#snippet tyreBox(id: Wheel)}
   {@const t = byWheel[id]}
   <div
     class="tyre {t.status.level}"
+    class:stale={t.status.stale}
     data-wheel={id}
     data-level={t.status.level}
+    data-stale={t.status.stale}
     aria-label="{t.long}: {t.kpa !== null ? `${formatPressure(t.kpa, unit)} ${u.label}` : 'no pressure'}, {t.status
       .reason}"
   >
@@ -82,7 +98,7 @@
       <div class="none small-text">No sensor</div>
     {:else if t.kpa === null}
       <div class="p"><span class="num">—</span></div>
-      <div class="small-text why">{t.status.reason}</div>
+      <div class="small-text none">{t.status.reason}</div>
     {:else}
       <div class="p">
         <span class="num">{formatPressure(t.kpa, unit)}</span><span class="unit">{u.label}</span>
@@ -95,6 +111,16 @@
           >
         {/if}
       </div>
+      {#if t.range}
+        <div class="small-text hilo" data-testid="tyre-range">
+          <span title="Highest in the last 24 h, at {at(t.range.hi.t)}"
+            ><span class="hi" aria-label="High">▲</span> {formatPressure(t.range.hi.kpa, unit)}</span
+          >
+          <span title="Lowest in the last 24 h, at {at(t.range.lo.t)}"
+            ><span class="lo" aria-label="Low">▼</span> {formatPressure(t.range.lo.kpa, unit)}</span
+          >
+        </div>
+      {/if}
       {#if t.status.level !== 'ok'}<div class="small-text why">{t.status.reason}</div>{/if}
       {#if t.battery === 0}<div class="small-text why">Battery low</div>{/if}
     {/if}
@@ -114,12 +140,16 @@
   <p class="summary {level}" role="status" data-testid="car-summary">
     {#if fitted === 0}
       No sensors assigned yet{isAdmin ? ' — Edit to pick them' : ''}.
+    {:else if heard.length === 0}
+      Waiting for the sensors to be heard.
     {:else if warnings.length === 0}
-      <span class="dot ok"></span> All {fitted} tyres OK
+      <span class="dot ok"></span>
+      {heard.length === fitted ? `All ${fitted} tyres OK` : `${heard.length} of ${fitted} tyres heard, OK`}
     {:else}
       <span aria-hidden="true">{level === 'red' ? '⛔' : '⚠'}</span>
-      {warnings.map((w) => `${w.label} ${w.status.reason.replace(/^No/, 'no')}`).join(' · ')}
+      {warnings.map((w) => `${w.label} ${w.status.reason}`).join(' · ')}
     {/if}
+    {#if allStale}<span class="asof">· last heard {relTime(lastHeard, now)}</span>{/if}
   </p>
 
   <div class="overlay">
@@ -320,6 +350,28 @@
   .right .detail {
     justify-content: flex-end;
   }
+  .hilo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .hilo > span {
+    white-space: nowrap;
+  }
+  .right .hilo {
+    justify-content: flex-end;
+  }
+  .spare .hilo {
+    justify-content: center;
+  }
+  .hilo .hi {
+    color: var(--bad);
+  }
+  .hilo .lo {
+    color: var(--accent);
+  }
   .age {
     background: none;
     border: 0;
@@ -344,6 +396,15 @@
   .none {
     color: var(--muted);
     padding: 6px 0;
+  }
+  /* An old reading: still shown, and still coloured if low, but faded. */
+  .tyre.stale .p,
+  .tyre.stale .detail {
+    opacity: 0.6;
+  }
+  .summary .asof {
+    font-weight: 400;
+    color: var(--muted);
   }
   .rec {
     color: var(--muted);
