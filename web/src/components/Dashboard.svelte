@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, ApiError, type Device, type EventRow } from '../lib/api';
+  import { api, ApiError, type Car, type CarsConfig, type Device, type EventRow, type TpmsThresholds } from '../lib/api';
+  import { DEFAULT_THRESHOLDS, UNITS, isTpms, loadUnit, saveUnit, type PressureUnit } from '../lib/tpms';
+  import CarCard from './CarCard.svelte';
+  import CarEditor from './CarEditor.svelte';
   import { CHART_FIELDS, deviceTitle, readings, series } from '../lib/sensors';
   import { relTime } from '../lib/format';
   import DeviceIdent from './DeviceIdent.svelte';
@@ -25,6 +28,78 @@
   let busy = $state(false);
   let now = $state(Date.now());
 
+  // Cars with a TPMS sensor per tyre.
+  let cars = $state<CarsConfig | null>(null);
+  let tpms = $state<Device[]>([]);
+  let unit = $state<PressureUnit>(loadUnit());
+  /** The car in the editor (id 0 = a new one). */
+  let editingCar = $state<Car | null>(null);
+  let showThresholds = $state(false);
+  let draftT = $state<TpmsThresholds>({ ...DEFAULT_THRESHOLDS });
+  let carErr = $state<string | null>(null);
+  let carBusy = $state(false);
+
+  async function loadCars() {
+    try {
+      const [cfg, devs] = await Promise.all([api.cars(), api.devices('rtl_433')]);
+      cars = cfg;
+      tpms = devs.filter(isTpms).sort((a, b) => b.last_seen - a.last_seen);
+    } catch (e) {
+      // Without sensor access there's nothing to show; the sensor cards say so.
+      if (!(e instanceof ApiError && e.status === 403)) carErr = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function setUnit(u: PressureUnit) {
+    unit = u;
+    saveUnit(u);
+  }
+
+  async function storeCars(next: CarsConfig): Promise<boolean> {
+    carBusy = true;
+    carErr = null;
+    try {
+      cars = await api.setCars(next);
+      return true;
+    } catch (e) {
+      carErr = e instanceof Error ? e.message : String(e);
+      return false;
+    } finally {
+      carBusy = false;
+    }
+  }
+
+  async function saveCar(c: Car) {
+    if (!cars) return;
+    const mine = new Set(Object.values(c.tyres).map((t) => t?.sensor).filter(Boolean));
+    // A sensor belongs to one tyre: picking it here takes it off any other car.
+    const strip = (x: Car): Car => ({
+      ...x,
+      tyres: Object.fromEntries(
+        Object.entries(x.tyres).map(([w, t]) => [w, t?.sensor && mine.has(t.sensor) ? { ...t, sensor: null, model: null } : t]),
+      ),
+    });
+    const list = c.id
+      ? cars.cars.map((x) => (x.id === c.id ? c : strip(x)))
+      : [...cars.cars.map(strip), c];
+    if (await storeCars({ ...cars, cars: list })) editingCar = null;
+  }
+
+  async function deleteCar(c: Car) {
+    if (!cars || !confirm(`Delete ${c.name}? Its sensor assignments go with it.`)) return;
+    if (await storeCars({ ...cars, cars: cars.cars.filter((x) => x.id !== c.id) })) editingCar = null;
+  }
+
+  async function saveThresholds(e: SubmitEvent) {
+    e.preventDefault();
+    if (!cars) return;
+    if (await storeCars({ ...cars, thresholds: { ...draftT } })) showThresholds = false;
+  }
+
+  function newCar(): Car {
+    return { id: 0, name: '', reg: '', front_kpa: 0, rear_kpa: 0, tyres: {} };
+  }
+
   function fail(e: unknown) {
     if (e instanceof ApiError && e.status === 403) denied = true;
     else err = e instanceof Error ? e.message : String(e);
@@ -48,7 +123,11 @@
 
   // Reload whenever the tab is opened: pins may have changed on the Sensors tab.
   $effect(() => {
-    if (active) untrack(load);
+    if (active)
+      untrack(() => {
+        load();
+        loadCars();
+      });
   });
 
   $effect(() => {
@@ -58,6 +137,12 @@
 
   /** Called by App for every live sensor event. */
   export function push(device: Device, event: EventRow) {
+    if (device.decoder === 'rtl_433' && isTpms(device)) {
+      const j = tpms.findIndex((d) => d.id === device.id);
+      if (j >= 0) tpms.splice(j, 1);
+      tpms.unshift(device);
+      now = Date.now();
+    }
     const i = devices.findIndex((d) => d.id === device.id);
     if (i < 0) return;
     devices[i] = device;
@@ -157,6 +242,114 @@
   </div>
   {#if err}<p class="error">{err}</p>{/if}
 
+  {#if cars && (cars.cars.length > 0 || isAdmin)}
+    <section class="cars" aria-labelledby="cars-h">
+      <div class="head sub">
+        <h3 id="cars-h">Cars</h3>
+        <div class="tools">
+          <div class="seg" role="group" aria-label="Pressure unit">
+            {#each UNITS as u (u.id)}
+              <button type="button" class="small" class:active={unit === u.id} aria-pressed={unit === u.id}
+                onclick={() => setUnit(u.id)}>{u.label}</button
+              >
+            {/each}
+          </div>
+          {#if isAdmin}
+            <button
+              type="button"
+              class="small"
+              class:active={showThresholds}
+              onclick={() => {
+                draftT = { ...(cars?.thresholds ?? DEFAULT_THRESHOLDS) };
+                showThresholds = !showThresholds;
+              }}>Warnings…</button
+            >
+            <button type="button" class="small" disabled={!!editingCar} onclick={() => (editingCar = newCar())}
+              >Add car</button
+            >
+          {/if}
+        </div>
+      </div>
+      {#if carErr}<p class="error">{carErr}</p>{/if}
+
+      {#if showThresholds && isAdmin}
+        <form class="panel thresholds" onsubmit={saveThresholds}>
+          <label
+            ><span class="swatch amber"></span>Amber when at least
+            <input type="number" bind:value={draftT.amber_pct} min="1" max="89" step="1" required />% below recommended</label
+          >
+          <label
+            ><span class="swatch red"></span>Red when at least
+            <input type="number" bind:value={draftT.red_pct} min="2" max="90" step="1" required />% below</label
+          >
+          <label
+            ><span class="swatch red"></span>Red when no reading for
+            <input type="number" bind:value={draftT.stale_min} min="1" max="10080" step="1" required />minutes</label
+          >
+          <div class="actions">
+            <button type="submit" class="small primary" disabled={carBusy}>Save</button>
+            <button type="button" class="small" onclick={() => (showThresholds = false)}>Cancel</button>
+          </div>
+        </form>
+      {/if}
+
+      {#if editingCar && editingCar.id === 0}
+        <CarEditor
+          car={editingCar}
+          others={cars.cars}
+          devices={tpms}
+          {unit}
+          {now}
+          busy={carBusy}
+          onsave={saveCar}
+          oncancel={() => (editingCar = null)}
+          ondelete={null}
+        />
+      {/if}
+
+      {#if cars.cars.length === 0 && !editingCar}
+        <section class="panel">
+          <p class="muted">
+            Add your car to see each tyre's pressure from its TPMS sensor, with a warning when one is low or goes
+            quiet.
+          </p>
+        </section>
+      {/if}
+
+      {#if cars.cars.length > 0}
+        <div class="grid cars-grid">
+          {#each cars.cars as c (c.id)}
+            {#if editingCar && editingCar.id === c.id}
+              <CarEditor
+                car={c}
+                others={cars.cars.filter((x) => x.id !== c.id)}
+                devices={tpms}
+                {unit}
+                {now}
+                busy={carBusy}
+                onsave={saveCar}
+                oncancel={() => (editingCar = null)}
+                ondelete={() => deleteCar(c)}
+              />
+            {:else}
+              <CarCard
+                car={c}
+                devices={tpms}
+                thresholds={cars.thresholds}
+                {unit}
+                {now}
+                {isAdmin}
+                onedit={() => (editingCar = c)}
+                {onopen}
+              />
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    </section>
+    <h3 class="sensors-h">Sensors</h3>
+  {/if}
+
   {#if loaded && devices.length === 0}
     <section class="panel">
       <p class="muted">
@@ -249,8 +442,80 @@
     gap: 12px;
     margin-bottom: 12px;
   }
-  .head h2 {
+  .head h2,
+  .head h3 {
     margin: 0;
+  }
+  .head.sub {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .tools .active,
+  .seg .active {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
+  }
+  .seg {
+    display: inline-flex;
+  }
+  .seg button {
+    border-radius: 0;
+  }
+  .seg button:first-child {
+    border-radius: 6px 0 0 6px;
+  }
+  .seg button:last-child {
+    border-radius: 0 6px 6px 0;
+  }
+  .seg button + button {
+    margin-left: -1px;
+  }
+  .cars {
+    margin-bottom: 20px;
+    display: grid;
+    gap: 12px;
+  }
+  .cars .head {
+    margin-bottom: 0;
+  }
+  .cars-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  }
+  .sensors-h {
+    margin: 0 0 12px;
+  }
+  .thresholds {
+    display: grid;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .thresholds input {
+    width: 5.5em;
+    margin: 0 6px;
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 6px;
+  }
+  .swatch.amber {
+    background: var(--warn);
+  }
+  .swatch.red {
+    background: var(--bad);
+  }
+  .thresholds .actions {
+    display: flex;
+    gap: 8px;
   }
   .head .active {
     background: var(--accent);

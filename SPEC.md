@@ -259,6 +259,15 @@ Along the way (from requests during the build, and Greg's own commits):
 - **Sensors:** dashboard of pinned sensors (live cards with sparklines), visible
   transmitter IDs with copy, sortable list (name, signal, last heard, count), multi-select
   delete.
+- **Cars (TPMS):** cars on the dashboard with a TPMS sensor per tyre (FL, FR, RL, RR,
+  optional spare), picked from the sensors rtl_433 has heard or typed in; one tyre per sensor.
+  Recommended front/rear pressures (per-tyre override) are entered by hand: no reliable free
+  registration lookup exists. Top-down car outline with each tyre's pressure, temperature
+  and age of reading; amber at ≥ 10 % below recommended, red at ≥ 20 % or no reading for
+  30 min (all configurable). PSI/kPa/bar per browser, stored in kPa. One JSON value in
+  `settings` (`tpms_cars`, `crate::cars`), `GET/PUT /api/cars`; units and warnings in
+  `web/src/lib/tpms.ts`. Simulator: a car's five Ford TPMS sensors (FSK Manchester, 52 µs)
+  on 433.92 MHz every 20 s, rear left soft.
 - **APRS:** home (station location) marker and "centre on home"; multi-select delete.
 - **SSTV:** multi-select gallery with ZIP download and bulk delete.
 - **Passes:** stop a test or real pass; station location by place/postcode search
@@ -296,4 +305,4 @@ Along the way (from requests during the build, and Greg's own commits):
 ## Notes
 - Dev loop: no Rust toolchain on the Windows dev PC; build and test in Docker, run with a
   dongle on the Pi. Without hardware, use the simulated receiver (real APRS, SSTV and
-  Nexus sensor transmissions) or the replay source (`SDRD_SOURCE=replay`, recorded cu8 IQ).
+  Nexus and Ford TPMS sensor transmissions) or the replay source (`SDRD_SOURCE=replay`, recorded cu8 IQ).

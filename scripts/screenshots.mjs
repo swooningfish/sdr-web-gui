@@ -6,6 +6,8 @@ const URL = process.env.SDR_URL ?? 'http://localhost:8080';
 const USER = process.env.SDR_USER ?? 'admin';
 const PASS = process.env.SDR_PASS ?? 'devpassword123';
 const OUT = process.env.OUT_DIR ?? '/out';
+// ONLY=cars takes just the dashboard's car shot.
+const ONLY = process.env.ONLY ?? '';
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({
@@ -24,6 +26,53 @@ const r = await page.request.post('/api/auth/login', { data: { username: USER, p
 if (!r.ok()) throw new Error(`login failed: ${r.status()}`);
 await page.goto('/');
 await page.locator('nav').waitFor();
+
+/** The dashboard's car view: the simulator's car, its sensors heard on the
+ * ISM block (every 20 s). Puts the radio and car list back afterwards. */
+async function carsShot() {
+  const headers = { 'X-CSRF-Token': (await (await page.request.get('/api/auth/me')).json()).csrf };
+  const radio = (await (await page.request.get('/api/radio')).json()).settings;
+  const before = await (await page.request.get('/api/cars')).json();
+  const psi = (v) => v * 6.894757;
+  const s = (id) => ({ sensor: id, model: 'Ford' });
+  await page.request.put('/api/cars', {
+    headers,
+    data: {
+      ...before,
+      cars: [
+        {
+          name: 'Family car',
+          reg: 'SD26 SIM',
+          front_kpa: psi(32),
+          rear_kpa: psi(32),
+          tyres: { fl: s('5b1d0a01'), fr: s('5b1d0a02'), rl: s('5b1d0a03'), rr: s('5b1d0a04'), spare: { ...s('5b1d0a05'), kpa: psi(40) } },
+        },
+      ],
+    },
+  });
+  await page.request.post('/api/radio', { data: { center_hz: 434_000_000, sample_rate: 1_024_000 }, headers });
+  await page.evaluate(() => localStorage.setItem('sdr.tpms.unit', 'psi'));
+  await page.reload();
+  await page.locator('nav').waitFor();
+  await page.getByRole('group', { name: 'Receiver size' }).getByRole('button', { name: 'Compact' }).click();
+  await tab('Dashboard', 500);
+  // Wait until every tyre has a reading.
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-testid="car-card"] .tyre .num').length >= 5 &&
+      ![...document.querySelectorAll('[data-testid="car-card"] .tyre .num')].some((e) => e.textContent === '—'),
+    null,
+    { timeout: 90_000 },
+  );
+  await page.locator('[data-testid="car-card"]').first().screenshot({ path: `${OUT}/cars.png` });
+  await page.request.put('/api/cars', { headers, data: before });
+  await page.request.post('/api/radio', { data: { center_hz: radio.center_hz, sample_rate: radio.sample_rate }, headers });
+}
+
+if (ONLY === 'cars') {
+  await carsShot();
+  await browser.close();
+  process.exit(0);
+}
 
 const receiver = page.locator('section[aria-label="Receiver"]');
 const adsb = async () => (await (await page.request.get('/api/adsb')).json()).status;
@@ -83,6 +132,8 @@ for (const [name, file] of [
     await shot('sstv');
   }
 }
+
+await carsShot();
 
 // The phone layout.
 await page.setViewportSize({ width: 390, height: 844 });

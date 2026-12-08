@@ -1280,12 +1280,17 @@ mod tests {
     fn ook_sensor_is_one_signal() {
         // Two Nexus sensors on 433.92 (OOK: sidelobes either side), at 1 s and 8.5 s.
         // Also from the ISM preset (434.0 MHz, 1.024 MS/s), as the UI shows it.
+        // The simulated car's TPMS sensors share the channel (10 ms FSK bursts),
+        // so there may be a second signal; both are data.
         for (centre, rate, secs) in [(433_920_000, 256_000, 3.0), (433_920_000, 256_000, 10.0), (434_000_000, 1_024_000, 10.0)] {
             let r = run(centre, rate, secs);
             let around: Vec<_> = r.signals.iter().filter(|s| s.hz.abs_diff(433_920_000) < 80_000).collect();
-            assert_eq!(around.len(), 1, "after {secs} s:
+            let nexus = around.iter().filter(|s| s.features.longest_s > 0.5).count();
+            assert_eq!(nexus, 1, "after {secs} s:
 {}", dump(&r));
-            assert_eq!(around[0].class, Some(Class::Data), "{}", dump(&r));
+            assert!(around.len() <= 2, "after {secs} s:
+{}", dump(&r));
+            assert!(around.iter().all(|s| s.class == Some(Class::Data)), "{}", dump(&r));
         }
     }
 

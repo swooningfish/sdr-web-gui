@@ -151,7 +151,9 @@ They are real, decodable transmissions:
 - **145.800 (also in the VHF block):** SSTV test cards cycling through Robot 36, Martin M2,
   Scottie S2 and PD 90, with 20 s gaps. Open Satellites → SSTV pictures to watch them arrive line by line.
 - **433.92 (ISM preset, or *Tune* on the Sensors page):** two Nexus temperature/humidity
-  sensors that rtl_433 decodes within ~15 s.
+  sensors that rtl_433 decodes within ~15 s, and a car's five tyre pressure sensors (Ford
+  TPMS, IDs `5b1d0a01`–`5b1d0a05` for FL, FR, RL, RR and the spare, every 20 s; the rear left
+  is soft at ~27 psi). Add them to a car on the **Dashboard** to see the car view.
 - **144.470 (VHF block):** a CW beacon every 20 s. Listen in **CW** with **Decode CW** on.
 - **145.375 (VHF block):** M17 digital voice from GB7SIM every 15 s. Listen in **NFM** with
   **Decode digital** on.
@@ -251,13 +253,16 @@ With the dev stack running:
 - `./scripts/ui-test.sh` runs Playwright (in its official Docker image, nothing to install) at
   1920, 1366, 820 and 375 px wide. It checks that no page scrolls sideways and exercises the
   receiver front panel, spectrum zoom and tuning, bookmarks and F-keys, settings tabs, maps,
-  lists and galleries. Pass Playwright options through, e.g.
-  `./scripts/ui-test.sh --project=phone-375`. Some tests only run at one width, or skip
-  themselves when the stack can't support them (e.g. no ADS-B receiver), so a run shows some
-  as skipped.
+  lists and galleries, and the dashboard's car view against the simulated TPMS sensors. It
+  also runs the browser code's unit tests (tyre pressure units and warning thresholds,
+  `web/tests/tpms.spec.ts`). Pass Playwright options through, e.g.
+  `./scripts/ui-test.sh --project=phone-375` or `./scripts/ui-test.sh tpms`. Some tests only
+  run at one width, or skip themselves when the stack can't support them (e.g. no ADS-B
+  receiver), so a run shows some as skipped.
 - `./scripts/screenshots.sh` regenerates the screenshots in this README
-  (`docs/screenshots/`). It borrows a simulated ADS-B receiver for the Aircraft shot and puts
-  your setting back afterwards.
+  (`docs/screenshots/`). It borrows a simulated ADS-B receiver for the Aircraft shot, and the
+  ISM block and a demo car for the car view, and puts your settings back afterwards.
+  `ONLY=cars ./scripts/screenshots.sh` takes just the car view.
 
 These are bash scripts: on Windows run them from Git Bash or WSL.
 
@@ -309,6 +314,33 @@ With a spare dongle, see [Extra receivers](#extra-receivers-mesh-sensors-aprs).
   `match=` or `preamble=` so it doesn't fire on every burst.
 - **Track** a device to keep it beyond the retention period and publish it to Home Assistant.
 - Viewers can't see sensor data unless `SDRD_ISM_VIEWERS=true` (it's other people's TPMS IDs).
+
+### Cars and tyre pressures
+
+<img src="docs/screenshots/cars.png" alt="A car on the dashboard seen from above, each tyre with its pressure, temperature and last reading; the rear left is amber, 16 % low" width="420" align="right">
+
+The **Dashboard** can show your cars with the TPMS sensor on each tyre:
+
+- **Add car** (admins): a name, the registration, and the recommended front and rear
+  pressures from the sticker in the driver's door pillar (or fuel flap, or handbook). Any tyre,
+  including the spare, can have its own pressure instead. There's no free, reliable lookup of
+  pressures by registration, so these are typed in; a lookup could be added later.
+- Pick each tyre's sensor (FL, FR, RL, RR, optional spare) from the TPMS sensors rtl_433 has
+  heard, listed with their make, ID, last pressure and when they were last heard, or type an
+  ID (as rtl_433 prints it, often also on the sensor). A sensor belongs to one tyre: picking it
+  again moves it.
+- Each car is drawn from above with every tyre's pressure, temperature (if the sensor sends
+  it) and the age of its reading. A tyre turns **amber** when it's 10 % or more below its
+  recommended pressure and **red** at 20 % or more, or when nothing has been heard from it for
+  30 minutes (or ever). The car's card sums up the warnings. **Warnings…** changes the three
+  limits.
+- **PSI / kPa / bar** switches the unit for display and entry (remembered per browser);
+  pressures are stored in kPa. Readings arrive in whatever unit the sensor uses and are
+  converted.
+- Sensors are only heard while rtl_433 is: keep 433.92 MHz in the tuned band (ISM preset,
+  rotation, or a spare dongle for Sensors). Cars are visible to whoever can see sensor data.
+  Stored in the settings table (`tpms_cars`); API `GET/PUT /api/cars`.
+<br clear="right">
 
 ## APRS (Direwolf)
 

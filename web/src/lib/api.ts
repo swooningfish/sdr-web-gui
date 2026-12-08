@@ -349,6 +349,38 @@ export interface Device {
   dash_pos: number | null;
 }
 
+export type Wheel = 'fl' | 'fr' | 'rl' | 'rr' | 'spare';
+
+export interface Tyre {
+  /** rtl_433 transmitter ID, lower case; null = no sensor on this tyre. */
+  sensor?: string | null;
+  /** rtl_433 model, when picked from the sensors heard. */
+  model?: string | null;
+  /** Recommended pressure (kPa) overriding the axle's. */
+  kpa?: number | null;
+}
+
+export interface Car {
+  /** 0 for a car not saved yet. */
+  id: number;
+  name: string;
+  reg: string;
+  front_kpa: number;
+  rear_kpa: number;
+  tyres: Partial<Record<Wheel, Tyre>>;
+}
+
+export interface TpmsThresholds {
+  amber_pct: number;
+  red_pct: number;
+  stale_min: number;
+}
+
+export interface CarsConfig {
+  cars: Car[];
+  thresholds: TpmsThresholds;
+}
+
 export interface DevicePatch {
   name?: string;
   tracked?: boolean;
@@ -845,6 +877,8 @@ export const api = {
   deleteEventBurst: (eventId: number) => req('DELETE', `/events/${eventId}/burst`),
   updateDevice: (id: number, patch: DevicePatch) => req<Device>('PATCH', `/devices/${id}`, patch),
   dashboard: () => req<Device[]>('GET', '/dashboard'),
+  cars: () => req<CarsConfig>('GET', '/cars'),
+  setCars: (c: CarsConfig) => req<CarsConfig>('PUT', '/cars', c),
   setDashboardOrder: (ids: number[]) => req<Device[]>('PUT', '/dashboard/order', { ids }),
   deleteDevice: (id: number) => req('DELETE', `/devices/${id}`),
   events: (limit = 100, decoder?: string) =>

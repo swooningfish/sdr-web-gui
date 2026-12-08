@@ -23,6 +23,7 @@ mod audio;
 mod sstv;
 mod auth;
 mod bookmarks;
+mod cars;
 mod config;
 mod dab;
 mod db;

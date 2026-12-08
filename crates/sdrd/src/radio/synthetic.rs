@@ -22,6 +22,9 @@ enum Kind {
     Sstv { gap: f64 },
     /// Nexus-TH temperature/humidity sensor (OOK PPM) that rtl_433 decodes.
     Nexus { period: f64, id: u8, channel: u8, base_c: f64, humidity: u8 },
+    /// A car's tyre pressure sensor (Ford/VDO protocol, FSK Manchester) that
+    /// rtl_433 decodes, every `period` s.
+    Tpms { period: f64, id: u32, psi: f64 },
     /// Unmodulated carrier drifting like a LEO satellite's Doppler.
     Doppler { span_hz: f64, period: f64 },
     /// CW beacon keying `BEACON_TEXT` every `period` s.
@@ -230,6 +233,11 @@ impl SynthGen {
             em.next = first;
             em
         };
+        let tpms = |id, psi, first: f64| {
+            let mut em = e(433_920_000.0, 0.35, Kind::Tpms { period: TPMS_PERIOD, id, psi });
+            em.next = first;
+            em
+        };
         let srd = |n: u8| {
             let amp = if n == 1 { SRD_AMP } else { SRD_AMP * 10f64.powf(SRD_HARMONICS_DBC[n as usize - 2] / 20.0) };
             e(SRD_HZ * n as f64, amp, Kind::Srd { n })
@@ -256,6 +264,10 @@ impl SynthGen {
                 },
                 nexus(0x5a, 1, 19.0, 55, 1.0),
                 nexus(0x21, 2, 6.0, 82, 8.5),
+            ]
+            .into_iter()
+            .chain(TPMS_SENSORS.iter().map(|&(id, psi, first)| tpms(id, psi, first)))
+            .chain([
                 e(437_550_000.0, 0.12, Kind::Doppler { span_hz: 10_000.0, period: 120.0 }),
                 e(144_470_000.0, 0.08, Kind::Beacon { period: 20.0, wpm: 16.0 }),
                 e(145_712_500.0, 0.2, Kind::Repeater { period: 30.0 }),
@@ -265,8 +277,7 @@ impl SynthGen {
                     em.next = 2.0;
                     em
                 },
-            ]
-            .into_iter()
+            ])
             .chain(FM_STATIONS.iter().map(|&(hz, amp, pi, name, text)| {
                 let mut em = e(hz, amp, Kind::Broadcast);
                 if !name.is_empty() {
@@ -408,6 +419,26 @@ impl SynthGen {
                         }
                         let on = em.pulses.get(em.pulse_idx).is_some_and(|p| p.0 <= t);
                         (offset, on)
+                    }
+                    Kind::Tpms { period, id, psi } => {
+                        if t >= em.next {
+                            let late = t - em.next;
+                            em.next += period * ((late / period).floor() + 1.0);
+                            if late < 0.5 {
+                                // Pressure follows the tyre's temperature a little,
+                                // wall-clock based like the Nexus sensors.
+                                let w = wall_secs();
+                                let temp = 11.0 + 4.0 * (TAU * w / 2400.0 + id as f64).sin();
+                                let psi = psi + 0.5 * (TAU * w / 2400.0 + id as f64).sin();
+                                em.tones = ford_tpms_bits(id, psi, temp);
+                                em.tx_start = t;
+                            }
+                        }
+                        let bit = ((t - em.tx_start) / TPMS_BIT) as usize;
+                        match em.tones.get(bit) {
+                            Some(&b) => (offset + if b { TPMS_DEV } else { -TPMS_DEV }, true),
+                            None => (offset, false),
+                        }
                     }
                     Kind::Doppler { span_hz, period } => {
                         (offset + span_hz * (TAU * t / period).cos(), true)
@@ -712,6 +743,50 @@ fn afsk_tones(frame: &[u8]) -> Vec<bool> {
         .collect()
 }
 
+/// Simulated car's tyre sensors (id, pressure in psi, first transmission s):
+/// FL, FR, RL (soft), RR and the spare. Start times keep clear of the Nexus
+/// sensors' ~0.9 s transmissions (15 s apart, at 1 s and 8.5 s), which line
+/// up again every minute with a 20 s period.
+const TPMS_SENSORS: &[(u32, f64, f64)] = &[
+    (0x5B1D_0A01, 32.5, 0.3),
+    (0x5B1D_0A02, 33.0, 2.3),
+    (0x5B1D_0A03, 27.0, 2.8),
+    (0x5B1D_0A04, 32.0, 5.6),
+    (0x5B1D_0A05, 40.0, 7.2),
+];
+const TPMS_PERIOD: f64 = 20.0;
+/// Bit time (rtl_433's Ford decoder: 52 µs PCM) and FSK deviation.
+const TPMS_BIT: f64 = 52e-6;
+const TPMS_DEV: f64 = 12_000.0;
+
+/// One Ford TPMS transmission as FSK bits (true = upper tone): preamble
+/// 55 55 55 56, then 8 bytes Manchester coded (1 = "10", 0 = "01"):
+/// id(32), pressure psi×4 (low 8 bits), temperature °C + 56, flags (0x04 at
+/// rest, 0x20 = pressure bit 8), checksum (sum of the first seven bytes).
+fn ford_tpms_bits(id: u32, psi: f64, temp_c: f64) -> Vec<bool> {
+    let p = ((psi * 4.0).round() as i64).clamp(0, 511) as u16;
+    let temp = ((temp_c.round() as i64 + 56).clamp(0, 127)) as u8;
+    let mut b = [0u8; 8];
+    b[..4].copy_from_slice(&id.to_be_bytes());
+    b[4] = (p & 0xff) as u8;
+    b[5] = temp;
+    b[6] = 0x04 | if p & 0x100 != 0 { 0x20 } else { 0 };
+    b[7] = b[..7].iter().fold(0u8, |a, &x| a.wrapping_add(x));
+    let mut out = Vec::with_capacity(32 + 2 * 72);
+    for byte in [0x55u8, 0x55, 0x55, 0x56] {
+        out.extend((0..8).rev().map(|i| (byte >> i) & 1 == 1));
+    }
+    // Eight trailing bits of padding (zeros) so the decoder sees enough bits.
+    for byte in b.iter().chain([0u8].iter()) {
+        for i in (0..8).rev() {
+            let one = (byte >> i) & 1 == 1;
+            out.push(one);
+            out.push(!one);
+        }
+    }
+    out
+}
+
 /// On-intervals for one Nexus transmission: 12 rows of 36 bits, each bit a
 /// 500 µs pulse followed by a 1000 µs (0) or 2000 µs (1) gap, rows separated
 /// by a 4 ms sync gap. Layout: id(8) battery(1) test(1) channel(2) temp×10(12)
@@ -825,6 +900,55 @@ pub(super) fn run(ctx: &mut SourceCtx) -> String {
         } else {
             // Falling behind (slow CPU): don't try to catch up.
             next = now;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Decode as rtl_433's tpms_ford.c does: invert, find aa a9, Manchester
+    /// (second bit of each pair), checksum.
+    fn ford_decode(bits: &[bool]) -> Option<(u32, f64, i32)> {
+        let inv: Vec<bool> = bits.iter().map(|b| !b).collect();
+        let pat: Vec<bool> = [0xaau8, 0xa9].iter().flat_map(|&x| (0..8).rev().map(move |i| (x >> i) & 1 == 1)).collect();
+        let pos = inv.windows(16).position(|w| w == pat.as_slice())?;
+        let mut data = Vec::new();
+        let mut i = pos + 16;
+        while i + 1 < inv.len() && data.len() < 64 {
+            if inv[i] == inv[i + 1] {
+                break;
+            }
+            data.push(inv[i + 1]);
+            i += 2;
+        }
+        if data.len() < 64 {
+            return None;
+        }
+        let b: Vec<u8> = data.chunks(8).map(|c| c.iter().fold(0u8, |a, &x| a << 1 | x as u8)).collect();
+        if b[..7].iter().fold(0u8, |a, &x| a.wrapping_add(x)) != b[7] || b[6] & 0x90 != 0 || b[6] & 0x4c != 0x04 {
+            return None;
+        }
+        let psi = ((((b[6] & 0x20) as u16) << 3) | b[4] as u16) as f64 * 0.25;
+        Some((u32::from_be_bytes([b[0], b[1], b[2], b[3]]), psi, (b[5] & 0x7f) as i32 - 56))
+    }
+
+    #[test]
+    fn ford_tpms_round_trip() {
+        assert_eq!(ford_decode(&ford_tpms_bits(0x5B1D_0A03, 27.0, 12.4)), Some((0x5B1D_0A03, 27.0, 12)));
+        // Over 63.75 psi uses the ninth pressure bit.
+        assert_eq!(ford_decode(&ford_tpms_bits(0x1234_5678, 80.25, -5.0)), Some((0x1234_5678, 80.25, -5)));
+    }
+
+    #[test]
+    fn tpms_sensors_miss_the_nexus_sensors() {
+        // Nexus transmissions: about 0.9 s from 1 s and 8.5 s, every 15 s.
+        for &(_, _, first) in TPMS_SENSORS {
+            for k in 0..3 {
+                let t = (first + k as f64 * TPMS_PERIOD) % 15.0;
+                assert!(!(0.9..2.0).contains(&t) && !(8.4..9.5).contains(&t), "{first} collides at {t}");
+            }
         }
     }
 }

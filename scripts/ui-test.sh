@@ -14,6 +14,6 @@ docker run --rm --add-host host.docker.internal:host-gateway \
   -e SDR_URL="$URL" -e SDR_USER="${SDR_USER:-admin}" -e SDR_PASS="${SDR_PASS:-devpassword123}" \
   -v "$SRC:/src:ro" \
   mcr.microsoft.com/playwright:v1.49.1-noble \
-  sh -c 'mkdir -p /work && cp -r /src/playwright.config.ts /src/tests /work/ && cd /work \
+  sh -c 'mkdir -p /work/src && cp -r /src/playwright.config.ts /src/tests /work/ && cp -r /src/src/lib /work/src/ && cd /work \
     && npm init -y >/dev/null && npm i -D --silent @playwright/test@1.49.1 >/dev/null \
     && npx playwright test "$@"' -- "$@"

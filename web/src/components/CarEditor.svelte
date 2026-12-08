@@ -1,0 +1,344 @@
+<script lang="ts">
+  import type { Car, Device, Tyre, Wheel } from '../lib/api';
+  import { relTime } from '../lib/format';
+  import { WHEELS, entryValue, formatPressure, readingKpa, toKpa, unitInfo, type PressureUnit } from '../lib/tpms';
+
+  let {
+    car,
+    others,
+    devices,
+    unit,
+    now,
+    busy,
+    onsave,
+    oncancel,
+    ondelete,
+  }: {
+    /** The car being edited (id 0 = new). */
+    car: Car;
+    /** The other cars, to show which sensors are taken. */
+    others: Car[];
+    /** TPMS sensors heard by rtl_433, most recent first. */
+    devices: Device[];
+    unit: PressureUnit;
+    now: number;
+    busy: boolean;
+    onsave: (c: Car) => void;
+    oncancel: () => void;
+    ondelete: (() => void) | null;
+  } = $props();
+
+  type Row = { sensor: string; model: string; kpa: number | null; manual: boolean };
+
+  const u = $derived(unitInfo(unit));
+  // Form state, in the display unit; seeded once from the car.
+  let name = $state('');
+  let reg = $state('');
+  let front = $state<number | null>(null);
+  let rear = $state<number | null>(null);
+  let rows = $state<Record<Wheel, Row>>({} as Record<Wheel, Row>);
+  let err = $state<string | null>(null);
+  let seeded = false;
+
+  $effect.pre(() => {
+    if (seeded) return;
+    seeded = true;
+    name = car.name;
+    reg = car.reg;
+    front = car.id || car.front_kpa ? entryValue(car.front_kpa, unit) : null;
+    rear = car.id || car.rear_kpa ? entryValue(car.rear_kpa, unit) : null;
+    rows = Object.fromEntries(
+      WHEELS.map((w) => {
+        const t = car.tyres[w.id];
+        return [
+          w.id,
+          {
+            sensor: t?.sensor ?? '',
+            model: t?.model ?? '',
+            kpa: t?.kpa ? entryValue(t.kpa, unit) : null,
+            manual: !!t?.sensor && !heard(t.sensor, t.model ?? ''),
+          },
+        ];
+      }),
+    ) as Record<Wheel, Row>;
+  });
+
+  /** Where else a sensor is fitted: "Van · RL", or "FR" on this car. */
+  function takenBy(id: string, wheel: Wheel): string | null {
+    const key = id.toLowerCase();
+    for (const w of WHEELS) {
+      if (w.id !== wheel && rows[w.id]?.sensor.toLowerCase() === key) return w.label;
+    }
+    for (const c of others) {
+      for (const w of WHEELS) {
+        if (c.tyres[w.id]?.sensor?.toLowerCase() === key) return `${c.name} · ${w.label}`;
+      }
+    }
+    return null;
+  }
+
+  function optionLabel(d: Device): string {
+    const kpa = readingKpa(d.last_data);
+    return [d.name ?? d.model, d.dev_id, kpa !== null ? `${formatPressure(kpa, unit)} ${u.label}` : null, relTime(d.last_seen, now)]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  function heard(sensor: string, model: string): Device | undefined {
+    const id = sensor.toLowerCase();
+    return devices.find((d) => d.dev_id?.toLowerCase() === id && (!model || d.model === model));
+  }
+
+  /** The picker's value for a row: the matching heard device, else manual. */
+  function picked(r: Row): string {
+    if (r.manual) return 'manual';
+    if (!r.sensor) return '';
+    const d = heard(r.sensor, r.model);
+    return d ? String(d.id) : 'manual';
+  }
+
+  function pick(wheel: Wheel, value: string) {
+    const r = rows[wheel];
+    r.manual = value === 'manual';
+    if (value === '') {
+      r.sensor = '';
+      r.model = '';
+    } else if (value === 'manual') {
+      r.model = '';
+    } else {
+      const d = devices.find((d) => String(d.id) === value);
+      if (!d?.dev_id) return;
+      r.sensor = d.dev_id.toLowerCase();
+      r.model = d.model;
+    }
+    // One sensor, one tyre: taking it from another tyre of this car clears that one.
+    if (r.sensor) {
+      for (const w of WHEELS) {
+        if (w.id !== wheel && rows[w.id].sensor.toLowerCase() === r.sensor.toLowerCase()) {
+          rows[w.id].sensor = '';
+          rows[w.id].model = '';
+          rows[w.id].manual = false;
+        }
+      }
+    }
+  }
+
+  function save(e: SubmitEvent) {
+    e.preventDefault();
+    err = null;
+    if (!name.trim()) return void (err = 'Give the car a name.');
+    if (!front || !rear || front <= 0 || rear <= 0)
+      return void (err = `Enter the recommended front and rear pressures (${u.label}).`);
+    const seen = new Set<string>();
+    const tyres: Partial<Record<Wheel, Tyre>> = {};
+    for (const w of WHEELS) {
+      const r = rows[w.id];
+      const sensor = r.sensor.trim().toLowerCase();
+      if (sensor && !/^[a-z0-9_-]{1,24}$/.test(sensor))
+        return void (err = `${w.long}: a sensor ID is up to 24 letters or digits (as rtl_433 shows it).`);
+      if (sensor && seen.has(sensor)) return void (err = `Sensor ${sensor} is on two tyres.`);
+      if (sensor) seen.add(sensor);
+      const kpa = r.kpa && r.kpa > 0 ? toKpa(r.kpa, unit) : null;
+      if (sensor || kpa) tyres[w.id] = { sensor: sensor || null, model: sensor && r.model ? r.model : null, kpa };
+    }
+    onsave({
+      id: car.id,
+      name: name.trim(),
+      reg: reg.trim().toUpperCase(),
+      front_kpa: toKpa(front, unit),
+      rear_kpa: toKpa(rear, unit),
+      tyres,
+    });
+  }
+</script>
+
+<form class="panel editor" onsubmit={save} data-testid="car-editor">
+  <h3>{car.id ? `Edit ${car.name}` : 'Add a car'}</h3>
+  <div class="fields">
+    <label>Name <input bind:value={name} maxlength="40" placeholder="e.g. Fiesta" required /></label>
+    <label
+      >Registration <input bind:value={reg} maxlength="12" placeholder="e.g. AB12 CDE" autocapitalize="characters" /></label
+    >
+    <label
+      >Front ({u.label})
+      <input type="number" bind:value={front} min="0" step={u.step} inputmode="decimal" required /></label
+    >
+    <label
+      >Rear ({u.label})
+      <input type="number" bind:value={rear} min="0" step={u.step} inputmode="decimal" required /></label
+    >
+  </div>
+  <p class="muted small-text hint">
+    Recommended pressures are on the sticker inside the driver's door pillar or fuel flap, or in the handbook (use the
+    normal-load figures).
+  </p>
+
+  <table class="tyres">
+    <thead>
+      <tr><th>Tyre</th><th>Sensor</th><th>Own pressure ({u.label})</th></tr>
+    </thead>
+    <tbody>
+      {#each WHEELS as w (w.id)}
+        {@const r = rows[w.id]}
+        {#if r}
+          {@const sel = picked(r)}
+          {@const taken = r.sensor ? takenBy(r.sensor, w.id) : null}
+          <tr>
+            <th scope="row">{w.long}</th>
+            <td class="sensor">
+              <select
+                value={sel}
+                onchange={(e) => pick(w.id, e.currentTarget.value)}
+                aria-label="{w.long} sensor"
+              >
+                <option value="">No sensor</option>
+                {#each devices as d (d.id)}
+                  {@const elsewhere = d.dev_id ? takenBy(d.dev_id, w.id) : null}
+                  <option value={String(d.id)}>{optionLabel(d)}{elsewhere ? ` (on ${elsewhere})` : ''}</option>
+                {/each}
+                <option value="manual">Enter an ID…</option>
+              </select>
+              {#if sel === 'manual'}
+                <input
+                  bind:value={r.sensor}
+                  oninput={() => (r.model = '')}
+                  placeholder="ID, e.g. 5b1d0a03"
+                  aria-label="{w.long} sensor ID"
+                  maxlength="24"
+                  spellcheck="false"
+                  autocomplete="off"
+                />
+              {/if}
+              {#if taken && !taken.includes('·')}
+                <span class="note small-text">Also picked for {taken}</span>
+              {:else if taken}
+                <span class="note small-text">Moves from {taken}</span>
+              {/if}
+            </td>
+            <td>
+              <input
+                type="number"
+                class="own"
+                bind:value={r.kpa}
+                min="0"
+                step={u.step}
+                inputmode="decimal"
+                placeholder={w.id === 'fl' || w.id === 'fr' ? 'front' : 'rear'}
+                aria-label="{w.long} own recommended pressure"
+              />
+            </td>
+          </tr>
+        {/if}
+      {/each}
+    </tbody>
+  </table>
+  {#if devices.length === 0}
+    <p class="muted small-text">
+      No tyre sensors heard yet. Drive the car past (or let it sit nearby) while the receiver is on 433.92 MHz, or enter
+      the IDs printed on the sensors.
+    </p>
+  {/if}
+
+  {#if err}<p class="error">{err}</p>{/if}
+  <div class="actions">
+    <button type="submit" class="primary" disabled={busy}>Save</button>
+    <button type="button" onclick={oncancel} disabled={busy}>Cancel</button>
+    {#if ondelete}
+      <button type="button" class="danger" onclick={ondelete} disabled={busy}>Delete car</button>
+    {/if}
+  </div>
+</form>
+
+<style>
+  .editor {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  h3 {
+    margin: 0;
+  }
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+    gap: 8px 12px;
+  }
+  label {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  label input {
+    width: 100%;
+  }
+  .hint {
+    margin: 0;
+  }
+  .tyres {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .tyres th,
+  .tyres td {
+    text-align: left;
+    padding: 5px 6px 5px 0;
+    vertical-align: top;
+    font-size: 14px;
+  }
+  .tyres thead th {
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 12px;
+  }
+  .tyres tbody th {
+    font-weight: 500;
+    white-space: nowrap;
+    padding-top: 12px;
+  }
+  .sensor {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+  }
+  .sensor select,
+  .sensor input {
+    width: 100%;
+    min-width: 0;
+  }
+  .own {
+    width: 7em;
+  }
+  .note {
+    color: var(--warn);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .actions .danger {
+    margin-left: auto;
+  }
+  @media (max-width: 560px) {
+    .tyres thead {
+      display: none;
+    }
+    .tyres tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      grid-template-areas: 'name own' 'sensor sensor';
+      border-top: 1px solid var(--border);
+      padding: 4px 0;
+    }
+    .tyres tbody th {
+      grid-area: name;
+    }
+    .tyres td.sensor {
+      grid-area: sensor;
+    }
+    .tyres td:last-child {
+      grid-area: own;
+    }
+  }
+</style>
