@@ -112,9 +112,17 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
     // The editor's picker lists the heard sensors with their readings.
     await page.getByTestId('car-card').getByRole('button', { name: 'Edit' }).click();
     const editor = page.getByTestId('car-editor');
-    const pick = editor.getByLabel('Front left sensor');
-    await expect(pick.locator('option:checked')).toContainText('5b1d0a01');
-    await expect(pick.locator('option:checked')).toContainText(/bar/);
+    const pick = editor.getByRole('combobox', { name: 'Front left sensor' });
+    await expect(pick).toContainText('5b1d0a01');
+    await expect(pick).toContainText(/bar/);
+    // Its list can be searched by ID.
+    await pick.click();
+    await editor.getByLabel('Search front left sensors').fill('0a03');
+    const opts = editor.getByRole('option');
+    await expect(opts).toHaveCount(1);
+    await expect(opts.first()).toContainText('5b1d0a03');
+    await page.keyboard.press('Escape');
+    await expect(editor.getByRole('listbox')).toHaveCount(0);
     await editor.getByRole('button', { name: 'Cancel' }).click();
 
     // Fits a phone without sideways scrolling.

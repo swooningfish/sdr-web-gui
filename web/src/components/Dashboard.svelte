@@ -564,7 +564,7 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
     gap: 16px;
     align-items: start;
   }
@@ -605,11 +605,16 @@
   }
   .metrics {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin-top: 6px;
   }
+  .metric {
+    min-width: 0;
+  }
   .value {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 4px;
   }

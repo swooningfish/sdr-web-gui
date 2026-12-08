@@ -2,6 +2,7 @@
   import type { Car, Device, Tyre, Wheel } from '../lib/api';
   import { relTime } from '../lib/format';
   import { WHEELS, entryValue, formatPressure, readingKpa, toKpa, unitInfo, type PressureUnit } from '../lib/tpms';
+  import SensorPicker, { type PickerOption } from './SensorPicker.svelte';
 
   let {
     car,
@@ -82,6 +83,19 @@
     return [d.name ?? d.model, d.dev_id, kpa !== null ? `${formatPressure(kpa, unit)} ${u.label}` : null, relTime(d.last_seen, now)]
       .filter(Boolean)
       .join(' · ');
+  }
+
+  /** The picker's choices for one tyre: none, each heard sensor, enter an ID. */
+  function choices(wheel: Wheel): PickerOption[] {
+    return [
+      { value: '', label: 'No sensor' },
+      ...devices.map((d) => ({
+        value: String(d.id),
+        label: optionLabel(d),
+        note: d.dev_id ? takenBy(d.dev_id, wheel) : null,
+      })),
+      { value: 'manual', label: 'Enter an ID…' },
+    ];
   }
 
   function heard(sensor: string, model: string): Device | undefined {
@@ -186,18 +200,12 @@
           <tr>
             <th scope="row">{w.long}</th>
             <td class="sensor">
-              <select
+              <SensorPicker
+                options={choices(w.id)}
                 value={sel}
-                onchange={(e) => pick(w.id, e.currentTarget.value)}
-                aria-label="{w.long} sensor"
-              >
-                <option value="">No sensor</option>
-                {#each devices as d (d.id)}
-                  {@const elsewhere = d.dev_id ? takenBy(d.dev_id, w.id) : null}
-                  <option value={String(d.id)}>{optionLabel(d)}{elsewhere ? ` (on ${elsewhere})` : ''}</option>
-                {/each}
-                <option value="manual">Enter an ID…</option>
-              </select>
+                label="{w.long} sensor"
+                onpick={(v) => pick(w.id, v)}
+              />
               {#if sel === 'manual'}
                 <input
                   bind:value={r.sensor}
@@ -254,6 +262,10 @@
     display: grid;
     gap: 10px;
     min-width: 0;
+    /* In the cars grid, take a whole row so the sensor labels have room. */
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: 52rem;
   }
   h3 {
     margin: 0;
@@ -301,7 +313,6 @@
     gap: 4px;
     width: 100%;
   }
-  .sensor select,
   .sensor input {
     width: 100%;
     min-width: 0;

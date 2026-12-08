@@ -86,9 +86,14 @@
   .spark {
     position: relative;
     width: 100%;
+    min-width: 0;
     height: 44px;
   }
+  /* Out of flow, so the SVG's pixel width never props the card open: the
+     container sets the width and the SVG follows it, never the other way. */
   svg {
+    position: absolute;
+    inset: 0 auto auto 0;
     display: block;
     touch-action: pan-y;
   }
