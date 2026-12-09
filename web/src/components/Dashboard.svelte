@@ -17,6 +17,7 @@
   import CarEditor from './CarEditor.svelte';
   import { CHART_FIELDS, deviceTitle, readings, series } from '../lib/sensors';
   import { relTime } from '../lib/format';
+  import { confirmAsk } from '../lib/confirm.svelte';
   import DeviceIdent from './DeviceIdent.svelte';
   import Sparkline from './Sparkline.svelte';
 
@@ -205,7 +206,13 @@
       .slice(0, 3)
       .map((f) => {
         const points = series(h, f.key);
-        return { ...f, value: d.last_data[f.key] as number, points, range: extremes(points) };
+        const since = d.range_from ?? 0;
+        return {
+          ...f,
+          value: d.last_data[f.key] as number,
+          points,
+          range: extremes(since ? points.filter((p) => p.t >= since) : points),
+        };
       });
   }
 
@@ -230,6 +237,68 @@
   function chartFrom(h: EventRow[]): number {
     const oldest = h.at(-1)?.ts ?? now;
     return Math.min(now - 3600_000, Math.max(now - DAY, oldest));
+  }
+
+  /** What the high and low cover: since a reset inside the chart, else the chart. */
+  function rangeLabel(d: Device, from: number): string {
+    return d.range_from && d.range_from > from ? `since reset at ${at(d.range_from)}` : `in the last ${spanLabel(from)}`;
+  }
+
+  function replaceDevice(d: Device) {
+    const i = devices.findIndex((x) => x.id === d.id);
+    if (i >= 0) devices[i] = d;
+    const j = tpms.findIndex((x) => x.id === d.id);
+    if (j >= 0) tpms[j] = d;
+  }
+
+  /** Start a sensor's high and low afresh from now. */
+  async function resetRange(d: Device) {
+    busy = true;
+    try {
+      replaceDevice(await api.updateDevice(d.id, { reset_range: true }));
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Delete a sensor's stored readings; it stays on the dashboard. */
+  async function clearHistory(d: Device) {
+    const ok = await confirmAsk(
+      `Clear the history of ${deviceTitle(d)}? Its ${d.count} stored readings are deleted; the sensor stays. This cannot be undone.`,
+      { ok: 'Clear history', danger: true },
+    );
+    if (!ok) return;
+    busy = true;
+    try {
+      replaceDevice(await api.clearHistory(d.id));
+      history[d.id] = [];
+      if (tyreHistory[d.id]) tyreHistory[d.id] = [];
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Reset the high and low of every sensor fitted to a car. */
+  async function resetCarRange(c: Car) {
+    const ids = new Set<number>();
+    for (const t of Object.values(c.tyres)) {
+      const d = matchDevice(t, tpms);
+      if (d) ids.add(d.id);
+    }
+    carBusy = true;
+    carErr = null;
+    try {
+      const updated = await Promise.all([...ids].map((id) => api.updateDevice(id, { reset_range: true })));
+      updated.forEach(replaceDevice);
+    } catch (e) {
+      carErr = e instanceof Error ? e.message : String(e);
+    } finally {
+      carBusy = false;
+    }
   }
 
   function spanLabel(from: number): string {
@@ -379,7 +448,9 @@
                 {now}
                 {isAdmin}
                 history={tyreHistory}
+                busy={carBusy}
                 onedit={() => (editingCar = c)}
+                onresetrange={() => resetCarRange(c)}
                 {onopen}
               />
             {/if}
@@ -425,10 +496,10 @@
                     <span class="num">{m.value.toFixed(m.digits)}</span><span class="unit">{m.unit}</span>
                     {#if m.range}
                       <span class="range small-text">
-                        <span title="Highest in the last {spanLabel(from)}, at {at(m.range.hi.t)}"
+                        <span title="Highest {rangeLabel(d, from)}, at {at(m.range.hi.t)}"
                           ><span class="hi" aria-label="High">▲</span> {m.range.hi.v.toFixed(m.digits)}</span
                         >
-                        <span title="Lowest in the last {spanLabel(from)}, at {at(m.range.lo.t)}"
+                        <span title="Lowest {rangeLabel(d, from)}, at {at(m.range.lo.t)}"
                           ><span class="lo" aria-label="Low">▼</span> {m.range.lo.v.toFixed(m.digits)}</span
                         >
                       </span>
@@ -464,6 +535,12 @@
                 disabled={busy || i === devices.length - 1}
                 onclick={() => move(i, 1)}
                 aria-label="Move {deviceTitle(d)} later">Later →</button
+              >
+              <button type="button" class="small" disabled={busy} onclick={() => resetRange(d)}
+                title="Show the high and low from now on">Reset high/low</button
+              >
+              <button type="button" class="small danger" disabled={busy || (h.length === 0 && d.count === 0)}
+                onclick={() => clearHistory(d)}>Clear history</button
               >
               <button type="button" class="small danger" disabled={busy} onclick={() => unpin(d)}>Remove</button>
             </div>

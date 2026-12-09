@@ -61,6 +61,9 @@ pub struct Device {
     pub symbol: Option<String>,
     /// Position on the sensor dashboard (lowest first); `None` = not shown.
     pub dash_pos: Option<i64>,
+    /// High and low readings are shown from this time (ms) on, after a reset;
+    /// `None` = over the whole chart.
+    pub range_from: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
@@ -150,7 +153,7 @@ fn fingerprint(data: &Map<String, Value>) -> String {
 }
 
 const DEVICE_COLS: &str = "id, decoder, key, model, dev_id, channel, kind, name, tracked, \
-    first_seen, last_seen, count, last_data, lat, lon, pos_ts, symbol, dash_pos";
+    first_seen, last_seen, count, last_data, lat, lon, pos_ts, symbol, dash_pos, range_from";
 
 pub async fn list_devices(db: &SqlitePool, decoder: Option<&str>, limit: i64) -> Result<Vec<Device>> {
     Ok(sqlx::query_as(&format!(
@@ -256,6 +259,30 @@ pub async fn reorder_dashboard(db: &SqlitePool, ids: &[i64]) -> Result<()> {
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Start the high/low afresh from `from` (ms), or over the whole chart with `None`.
+pub async fn set_range_from(db: &SqlitePool, id: i64, from: Option<i64>) -> Result<()> {
+    sqlx::query("UPDATE devices SET range_from = ? WHERE id = ?")
+        .bind(from)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Delete every stored reading of a device (and saved bursts with them),
+/// keeping the device, its name and its place on the dashboard. Returns how
+/// many readings went.
+pub async fn clear_history(db: &SqlitePool, id: i64) -> Result<u64> {
+    let mut tx = db.begin().await?;
+    let r = sqlx::query("DELETE FROM events WHERE device_id = ?").bind(id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE devices SET count = 0, range_from = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(r.rows_affected())
 }
 
 pub async fn delete_device(db: &SqlitePool, id: i64) -> Result<bool> {
@@ -697,6 +724,19 @@ mod tests {
         let evs = device_events(&db, d1.id, None, None, None, 10).await.unwrap();
         assert_eq!(evs.iter().filter(|e| e.burst).count(), 1);
         assert!(get_event(&db, e2.id).await.unwrap().unwrap().0.burst);
+
+        // Resetting the high/low only marks the time; clearing the history
+        // deletes the readings (and bursts) but keeps the device as it was.
+        set_range_from(&db, d1.id, Some(1234)).await.unwrap();
+        assert_eq!(get_device(&db, d1.id).await.unwrap().unwrap().range_from, Some(1234));
+        assert_eq!(clear_history(&db, d1.id).await.unwrap(), 2);
+        let d = get_device(&db, d1.id).await.unwrap().unwrap();
+        assert_eq!((d.count, d.range_from, d.label()), (0, None, "Car FL".to_string()));
+        assert!(d.tracked);
+        assert!(device_events(&db, d1.id, None, None, None, 10).await.unwrap().is_empty());
+        assert!(get_burst(&db, e2.id).await.unwrap().is_none());
+        let (d3, _) = store(&db, &ev(json!({"model":"Toyota","type":"TPMS","id":"abc","pressure_kPa":229.0}))).await.unwrap();
+        assert_eq!((d3.id, d3.count), (d1.id, 1));
 
         assert!(delete_device(&db, d1.id).await.unwrap());
         assert!(get_burst(&db, e2.id).await.unwrap().is_none()); // cascaded

@@ -6,6 +6,7 @@
     formatPressure,
     matchDevice,
     pressureRange,
+    rangeStart,
     readingKpa,
     readingTempC,
     recommendedKpa,
@@ -24,7 +25,9 @@
     now,
     isAdmin,
     history = {},
+    busy = false,
     onedit,
+    onresetrange,
     onopen,
   }: {
     car: Car;
@@ -35,7 +38,10 @@
     isAdmin: boolean;
     /** Each fitted sensor's pressures over the last 24 h (by device id). */
     history?: Record<number, PressurePoint[]>;
+    busy?: boolean;
     onedit: () => void;
+    /** Start every tyre's high and low afresh from now. */
+    onresetrange?: () => void;
     onopen: (id: number) => void;
   } = $props();
 
@@ -53,7 +59,8 @@
         kpa,
         temp: dev ? readingTempC(dev.last_data) : null,
         battery: dev?.last_data.battery_ok,
-        range: dev ? pressureRange(history[dev.id] ?? [], now - 24 * 3600_000) : null,
+        since: rangeStart(now - 24 * 3600_000, dev?.range_from),
+        range: dev ? pressureRange(history[dev.id] ?? [], rangeStart(now - 24 * 3600_000, dev.range_from)) : null,
         rec,
         status,
       };
@@ -71,6 +78,11 @@
   const lastHeard = $derived(Math.max(0, ...heard.map((t) => t.dev?.last_seen ?? 0)));
   const fitted = $derived(shown.filter((t) => t.tyre?.sensor).length);
   const u = $derived(unitInfo(unit));
+
+  /** What a tyre's high and low cover. */
+  function rangeLabel(since: number): string {
+    return since > now - 24 * 3600_000 ? `since reset at ${at(since)}` : 'in the last 24 h';
+  }
 
   function at(t: number): string {
     return new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -113,10 +125,10 @@
       </div>
       {#if t.range}
         <div class="small-text hilo" data-testid="tyre-range">
-          <span title="Highest in the last 24 h, at {at(t.range.hi.t)}"
+          <span title="Highest {rangeLabel(t.since)}, at {at(t.range.hi.t)}"
             ><span class="hi" aria-label="High">▲</span> {formatPressure(t.range.hi.kpa, unit)}</span
           >
-          <span title="Lowest in the last 24 h, at {at(t.range.lo.t)}"
+          <span title="Lowest {rangeLabel(t.since)}, at {at(t.range.lo.t)}"
             ><span class="lo" aria-label="Low">▼</span> {formatPressure(t.range.lo.kpa, unit)}</span
           >
         </div>
@@ -134,7 +146,16 @@
       <h3>{car.name}</h3>
       {#if car.reg}<span class="reg">{car.reg}</span>{/if}
     </div>
-    {#if isAdmin}<button type="button" class="small" onclick={onedit}>Edit</button>{/if}
+    {#if isAdmin}
+      <div class="head-actions">
+        {#if onresetrange && fitted > 0}
+          <button type="button" class="small" disabled={busy} onclick={onresetrange}
+            title="Show each tyre's high and low from now on">Reset high/low</button
+          >
+        {/if}
+        <button type="button" class="small" onclick={onedit}>Edit</button>
+      </div>
+    {/if}
   </header>
 
   <p class="summary {level}" role="status" data-testid="car-summary">
@@ -202,6 +223,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+  }
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
   }
   .titles {
     display: flex;

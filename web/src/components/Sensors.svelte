@@ -482,6 +482,27 @@
     }
   }
 
+  /** Delete a sensor's stored readings, keeping the sensor itself. */
+  async function clearHistory(d: Device) {
+    const ok = await confirmAsk(
+      `Clear the history of ${deviceLabel(d)}? Its ${d.count} stored readings are deleted; the sensor, its name and dashboard place stay. This cannot be undone.`,
+      { ok: 'Clear history', danger: true },
+    );
+    if (!ok) return;
+    busy = true;
+    err = null;
+    try {
+      const updated = await api.clearHistory(d.id);
+      const i = devices.findIndex((x) => x.id === d.id);
+      if (i >= 0) devices[i] = updated;
+      if (selectedId === d.id) await loadHistory();
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function remove(d: Device) {
     if (!(await confirmAsk(`Delete ${deviceLabel(d)} and its ${d.count} readings?`, { ok: 'Delete', danger: true }))) return;
     try {
@@ -774,6 +795,16 @@
                 />
                 Show on dashboard
               </label>
+              <button
+                type="button"
+                class="small"
+                disabled={busy}
+                title="Show the high and low on the dashboard from now on"
+                onclick={() => update(selected!, { reset_range: true })}>Reset high/low</button
+              >
+              <button type="button" class="small danger" disabled={busy || selected.count === 0}
+                onclick={() => clearHistory(selected!)}>Clear history</button
+              >
               <button type="button" class="small danger" onclick={() => remove(selected!)}>Delete</button>
             </div>
           {/if}

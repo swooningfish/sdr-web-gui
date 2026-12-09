@@ -17,6 +17,7 @@ import {
   fittedTo,
   pressurePoints,
   pressureRange,
+  rangeStart,
 } from '../src/lib/tpms';
 
 test.beforeEach(({}, info) => {
@@ -147,4 +148,10 @@ test('high and low pressure over a window', () => {
   expect(pressureRange(pts, 0)!.lo.kpa).toBe(190); // the older low counts with a longer window
   expect(pressureRange(pts, 6000)).toBeNull();
   expect(pressureRange([], 0)).toBeNull();
+});
+
+test('a high/low reset starts the range later', () => {
+  expect(rangeStart(1000, null)).toBe(1000);
+  expect(rangeStart(1000, 500)).toBe(1000); // a reset before the window changes nothing
+  expect(rangeStart(1000, 4000)).toBe(4000);
 });

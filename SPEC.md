@@ -258,12 +258,15 @@ Along the way (from requests during the build, and Greg's own commits):
   simulated, plus Docker USB passthrough.
 - **Sensors:** dashboard of pinned sensors (live cards with sparklines), visible
   transmitter IDs with copy, sortable list (name, signal, last heard, count), multi-select
-  delete.
+  delete. Admins can reset a sensor's high/low and clear its history
+  (`POST /api/devices/{id}/clear-history`: deletes its readings and bursts, keeps the sensor,
+  its name, dashboard place and car tyre).
 - **Cars (TPMS):** cars on the dashboard with a TPMS sensor per tyre (FL, FR, RL, RR,
   optional spare), picked from the sensors rtl_433 has heard or typed in; one tyre per sensor.
   Recommended front/rear pressures (per-tyre override) are entered by hand: no reliable free
   registration lookup exists. Top-down car outline with each tyre's pressure, temperature,
-  24 h high/low and age of reading; amber at ≥ 10 % below recommended, red at ≥ 20 %, by the last
+  24 h high/low (admins can reset it: `PATCH /api/devices/{id}` `{"reset_range": true}` stores
+  `devices.range_from`, and the high/low then starts there) and age of reading; amber at ≥ 10 % below recommended, red at ≥ 20 %, by the last
   reading; readings older than 30 min are faded, never flagged, as sensors sleep while
   parked (all configurable). PSI/kPa/bar per browser, stored in kPa. One JSON value in
   `settings` (`tpms_cars`, `crate::cars`), `GET/PUT /api/cars`; units and warnings in

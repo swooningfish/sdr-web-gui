@@ -137,6 +137,11 @@ export function pressurePoints(events: { ts: number; data: Json }[]): PressurePo
   return out;
 }
 
+/** Where a sensor's high and low start: the window start, or its reset if later. */
+export function rangeStart(windowStart: number, rangeFrom: number | null | undefined): number {
+  return Math.max(windowStart, rangeFrom ?? 0);
+}
+
 /** Highest and lowest pressure since `since`, with when each was; null with no readings. */
 export function pressureRange(points: PressurePoint[], since: number): { lo: PressurePoint; hi: PressurePoint } | null {
   let lo: PressurePoint | null = null;

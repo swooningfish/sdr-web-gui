@@ -347,6 +347,8 @@ export interface Device {
   symbol: string | null;
   /** Position on the sensor dashboard; null = not shown there. */
   dash_pos: number | null;
+  /** High and low are shown from this time on (after a reset); null = the whole chart. */
+  range_from: number | null;
 }
 
 export type Wheel = 'fl' | 'fr' | 'rl' | 'rr' | 'spare';
@@ -385,6 +387,8 @@ export interface DevicePatch {
   name?: string;
   tracked?: boolean;
   dashboard?: boolean;
+  /** true: start the high and low afresh from now; false: over the whole chart again. */
+  reset_range?: boolean;
 }
 
 export interface AprsChannel {
@@ -881,6 +885,8 @@ export const api = {
   setCars: (c: CarsConfig) => req<CarsConfig>('PUT', '/cars', c),
   setDashboardOrder: (ids: number[]) => req<Device[]>('PUT', '/dashboard/order', { ids }),
   deleteDevice: (id: number) => req('DELETE', `/devices/${id}`),
+  /** Delete a sensor's stored readings, keeping the sensor. */
+  clearHistory: (id: number) => req<Device>('POST', `/devices/${id}/clear-history`),
   events: (limit = 100, decoder?: string) =>
     req<EventRow[]>('GET', `/events?limit=${limit}${decoder ? `&decoder=${decoder}` : ''}`),
   aprs: () => req<AprsInfo>('GET', '/aprs'),

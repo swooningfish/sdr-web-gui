@@ -152,6 +152,8 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
             ("symbol", "TEXT"),
             // Position on the sensor dashboard; NULL = not on it.
             ("dash_pos", "INTEGER"),
+            // High/low shown since this time (ms); NULL = over the whole chart.
+            ("range_from", "INTEGER"),
         ],
     )
     .await?;

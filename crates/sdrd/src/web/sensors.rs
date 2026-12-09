@@ -424,6 +424,8 @@ pub struct DevicePatch {
     tracked: Option<bool>,
     /// Show on the sensor dashboard (also tracks the device).
     dashboard: Option<bool>,
+    /// true: show the high and low from now on; false: over the whole chart again.
+    reset_range: Option<bool>,
 }
 
 pub async fn update_device(
@@ -449,6 +451,11 @@ pub async fn update_device(
     events::update_device(&state.db, id, name, p.tracked)
         .await
         .map_err(ApiError::internal)?;
+    if let Some(reset) = p.reset_range {
+        events::set_range_from(&state.db, id, reset.then(crate::db::now_ms))
+            .await
+            .map_err(ApiError::internal)?;
+    }
     // An untracked device gets purged once it goes quiet, so it can't stay on
     // the dashboard; pinning one tracks it.
     let dashboard = if p.tracked == Some(false) { Some(false) } else { p.dashboard };
@@ -521,6 +528,30 @@ pub async fn delete_device(
     }
     tracing::info!(by = %admin.user.username, device = %d.key, "device deleted");
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Delete a sensor's stored readings but keep the sensor (its name, dashboard
+/// place and car tyre). SSTV channels and pass logs are managed from their
+/// own pages.
+pub async fn clear_history(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Device>, ApiError> {
+    let d = events::get_device(&state.db, id)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(not_found)?;
+    if d.decoder == crate::decoders::sstv::NAME || d.decoder == crate::scheduler::PASSES {
+        return Err(ApiError::bad_request("delete images and recordings from their own page"));
+    }
+    let cleared = events::clear_history(&state.db, id).await.map_err(ApiError::internal)?;
+    tracing::info!(by = %admin.user.username, device = %d.key, cleared, "device history cleared");
+    let after = events::get_device(&state.db, id)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(not_found)?;
+    Ok(Json(after))
 }
 
 #[derive(Deserialize)]
