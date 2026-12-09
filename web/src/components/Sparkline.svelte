@@ -2,6 +2,8 @@
   /**
    * A compact single-series trend for dashboard cards: a 2px line, no axes,
    * with a hover crosshair + tooltip. Breaks where the sensor went quiet.
+   * At least 44 px tall; taller when its container gives it room (a card
+   * made taller on the dashboard).
    */
   import type { Point } from '../lib/sensors';
 
@@ -14,9 +16,9 @@
     to,
   }: { label: string; unit: string; digits?: number; points: Point[]; from: number; to: number } = $props();
 
-  const H = 44;
   const PAD = 4;
   let width = $state(200);
+  let H = $state(44);
   let hover = $state<Point | null>(null);
 
   const range = $derived.by(() => {
@@ -55,7 +57,7 @@
   }
 </script>
 
-<div class="spark" bind:clientWidth={width}>
+<div class="spark" bind:clientWidth={width} bind:clientHeight={H}>
   {#if points.length > 0}
     <svg
       {width}
@@ -87,7 +89,8 @@
     position: relative;
     width: 100%;
     min-width: 0;
-    height: 44px;
+    height: 100%;
+    min-height: 44px;
   }
   /* Out of flow, so the SVG's pixel width never props the card open: the
      container sets the width and the SVG follows it, never the other way. */

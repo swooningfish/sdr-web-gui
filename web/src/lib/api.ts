@@ -362,14 +362,31 @@ export interface Tyre {
   kpa?: number | null;
 }
 
+/** What a vehicle is, for the outline drawn on its card. */
+export type VehicleKind = 'car' | 'suv' | 'van' | 'pickup' | 'truck';
+
+/** A vehicle (car, SUV, van, …): called a car in the API, which came first. */
 export interface Car {
-  /** 0 for a car not saved yet. */
+  /** 0 for a vehicle not saved yet. */
   id: number;
   name: string;
+  /** Absent on vehicles saved before there were types: a car. */
+  kind?: VehicleKind;
+  /** Body colour, `#rrggbb`; null = neutral. */
+  colour?: string | null;
   reg: string;
   front_kpa: number;
   rear_kpa: number;
   tyres: Partial<Record<Wheel, Tyre>>;
+}
+
+/** What the DVLA holds about a UK registration. */
+export interface VehicleInfo {
+  reg: string;
+  make: string | null;
+  colour: string | null;
+  year: number | null;
+  fuel: string | null;
 }
 
 export interface TpmsThresholds {
@@ -883,6 +900,8 @@ export const api = {
   dashboard: () => req<Device[]>('GET', '/dashboard'),
   cars: () => req<CarsConfig>('GET', '/cars'),
   setCars: (c: CarsConfig) => req<CarsConfig>('PUT', '/cars', c),
+  vehicleLookupEnabled: () => req<{ enabled: boolean }>('GET', '/cars/lookup'),
+  lookupVehicle: (reg: string) => req<VehicleInfo>('POST', '/cars/lookup', { reg }),
   setDashboardOrder: (ids: number[]) => req<Device[]>('PUT', '/dashboard/order', { ids }),
   deleteDevice: (id: number) => req('DELETE', `/devices/${id}`),
   /** Delete a sensor's stored readings, keeping the sensor. */

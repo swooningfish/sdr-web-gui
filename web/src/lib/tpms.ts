@@ -1,7 +1,54 @@
-// Tyre pressures for the dashboard's car view: units, readings from rtl_433
+// Tyre pressures for the dashboard's vehicle view: units, readings from rtl_433
 // TPMS sensors, and the warning levels. Pressures are kept in kPa everywhere
 // and only converted for display and entry.
-import type { Car, Device, Json, TpmsThresholds, Tyre, Wheel } from './api';
+import type { Car, Device, Json, TpmsThresholds, Tyre, VehicleKind, Wheel } from './api';
+
+export const VEHICLE_KINDS: { id: VehicleKind; label: string }[] = [
+  { id: 'car', label: 'Car' },
+  { id: 'suv', label: 'SUV / 4x4' },
+  { id: 'van', label: 'Van' },
+  { id: 'pickup', label: 'Pickup' },
+  { id: 'truck', label: 'Truck' },
+];
+
+/** Body colours to pick from, named as the DVLA names them. */
+export const VEHICLE_COLOURS: { name: string; hex: string }[] = [
+  { name: 'White', hex: '#f2f2f0' },
+  { name: 'Silver', hex: '#b9bcc0' },
+  { name: 'Grey', hex: '#6d7176' },
+  { name: 'Black', hex: '#202124' },
+  { name: 'Blue', hex: '#2456a6' },
+  { name: 'Red', hex: '#c0262d' },
+  { name: 'Maroon', hex: '#6e1a24' },
+  { name: 'Green', hex: '#2f6b3a' },
+  { name: 'Yellow', hex: '#f2c418' },
+  { name: 'Orange', hex: '#e8711e' },
+  { name: 'Brown', hex: '#6b4a2f' },
+  { name: 'Beige', hex: '#d8c7a1' },
+  { name: 'Bronze', hex: '#a06a35' },
+  { name: 'Gold', hex: '#c9a54a' },
+  { name: 'Purple', hex: '#5e3a8c' },
+  { name: 'Pink', hex: '#e58fb4' },
+  { name: 'Turquoise', hex: '#2aa3a3' },
+  { name: 'Cream', hex: '#efe6c8' },
+];
+
+/** A DVLA colour name ("BLUE", "SILVER") as a swatch, if it's one we know. */
+export function colourFromName(name: string | null | undefined): string | null {
+  const n = name?.trim().toLowerCase();
+  return VEHICLE_COLOURS.find((c) => c.name.toLowerCase() === n)?.hex ?? null;
+}
+
+/** Whether dark text/lines read better than light ones on a colour. */
+export function isLight(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150;
+}
+
+export function vehicleKind(c: Car): VehicleKind {
+  return VEHICLE_KINDS.some((k) => k.id === c.kind) ? (c.kind as VehicleKind) : 'car';
+}
 
 export type PressureUnit = 'psi' | 'kpa' | 'bar';
 

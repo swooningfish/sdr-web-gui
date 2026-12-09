@@ -35,6 +35,8 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
 
     const car = {
       name: 'Sim Fiesta',
+      kind: 'van',
+      colour: '#F2C418',
       reg: 'sd26 sim',
       front_kpa: 32 * PSI,
       rear_kpa: 32 * PSI,
@@ -51,7 +53,15 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
       data: { cars: [car], thresholds: { amber_pct: 10, red_pct: 20, stale_min: 30 } },
     });
     expect(put.ok()).toBeTruthy();
-    expect((await put.json()).cars[0].reg).toBe('SD26 SIM');
+    const saved = (await put.json()).cars[0];
+    expect(saved.reg).toBe('SD26 SIM');
+    expect([saved.kind, saved.colour]).toEqual(['van', '#f2c418']);
+    // Only the known vehicle types are accepted.
+    const boat = await page.request.put('/api/cars', {
+      headers,
+      data: { cars: [{ ...car, kind: 'boat' }], thresholds: { amber_pct: 10, red_pct: 20, stale_min: 30 } },
+    });
+    expect(boat.status()).toBe(422);
 
     // The ISM block, where the simulated car's sensors send every 20 s.
     expect((await page.request.post('/api/radio', { data: { center_hz: 434_000_000, sample_rate: 1_024_000 }, headers })).ok()).toBeTruthy();
@@ -63,6 +73,8 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
     const card = page.getByTestId('car-card').filter({ hasText: 'Sim Fiesta' });
     await expect(card).toBeVisible();
     await expect(card.locator('.reg')).toHaveText('SD26 SIM');
+    await expect(card).toHaveAttribute('data-kind', 'van');
+    await expect(card.locator('svg.vehicle')).toHaveAttribute('data-kind', 'van');
 
     // Every tyre gets a fresh reading within a transmission period or two
     // (readings left from an earlier run are only faded, not missing).
@@ -112,18 +124,34 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
     // The editor's picker lists the heard sensors with their readings.
     await page.getByTestId('car-card').getByRole('button', { name: 'Edit' }).click();
     const editor = page.getByTestId('car-editor');
+    await expect(editor.getByLabel('Type')).toHaveValue('van');
+    await expect(editor.getByRole('button', { name: 'Yellow' })).toHaveAttribute('aria-pressed', 'true');
     const pick = editor.getByRole('combobox', { name: 'Front left sensor' });
     await expect(pick).toContainText('5b1d0a01');
     await expect(pick).toContainText(/bar/);
     // Its list can be searched by ID.
     await pick.click();
     await editor.getByLabel('Search front left sensors').fill('0a03');
-    const opts = editor.getByRole('option');
+    // The picker's list, not the vehicle type <select>'s options.
+    const opts = editor.getByRole('listbox').getByRole('option');
     await expect(opts).toHaveCount(1);
     await expect(opts.first()).toContainText('5b1d0a03');
     await page.keyboard.press('Escape');
     await expect(editor.getByRole('listbox')).toHaveCount(0);
     await editor.getByRole('button', { name: 'Cancel' }).click();
+
+    // Edit layout: the card's grip makes it two columns wide (kept in this browser).
+    await page.getByTestId('edit-layout').click();
+    const grip = page.getByRole('button', { name: /^Resize Sim Fiesta/ });
+    await grip.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(grip).toHaveAccessibleName(/2 of \d columns/);
+    const cell = page.locator('.cell').filter({ has: page.getByTestId('car-card') }).first();
+    await expect(cell).toHaveAttribute('style', /span 2/);
+    await page.keyboard.press('Home');
+    await expect(cell).toHaveAttribute('style', /span 1/);
+    await page.getByTestId('edit-layout').click();
+    await expect(grip).toHaveCount(0);
 
     // Fits a phone without sideways scrolling.
     await page.setViewportSize({ width: 375, height: 812 });

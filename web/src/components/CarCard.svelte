@@ -2,6 +2,7 @@
   import type { Car, Device, TpmsThresholds, Wheel } from '../lib/api';
   import { relTime } from '../lib/format';
   import {
+    VEHICLE_KINDS,
     WHEELS,
     formatPressure,
     matchDevice,
@@ -12,10 +13,12 @@
     recommendedKpa,
     tyreStatus,
     unitInfo,
+    vehicleKind,
     worstLevel,
     type PressurePoint,
     type PressureUnit,
   } from '../lib/tpms';
+  import VehicleShape from './VehicleShape.svelte';
 
   let {
     car,
@@ -78,6 +81,7 @@
   const lastHeard = $derived(Math.max(0, ...heard.map((t) => t.dev?.last_seen ?? 0)));
   const fitted = $derived(shown.filter((t) => t.tyre?.sensor).length);
   const u = $derived(unitInfo(unit));
+  const kindLabel = $derived(VEHICLE_KINDS.find((k) => k.id === vehicleKind(car))?.label ?? 'Car');
 
   /** What a tyre's high and low cover. */
   function rangeLabel(since: number): string {
@@ -140,7 +144,7 @@
   </div>
 {/snippet}
 
-<article class="panel car {level}" data-testid="car-card" data-level={level}>
+<article class="panel car {level}" data-testid="car-card" data-level={level} data-kind={vehicleKind(car)}>
   <header>
     <div class="titles">
       <h3>{car.name}</h3>
@@ -178,20 +182,14 @@
       {@render tyreBox('fl')}
       {@render tyreBox('rl')}
     </div>
-    <svg class="body" viewBox="0 0 100 200" role="img" aria-label="{car.name}, seen from above, front at the top">
-      <!-- Wheels first, under the body's edge. -->
-      {#each [['fl', 6, 34], ['fr', 82, 34], ['rl', 6, 138], ['rr', 82, 138]] as [w, x, y] (w)}
-        <rect class="wheel {byWheel[w as Wheel].status.level}" x={x as number} y={y as number} width="12" height="30" rx="3" />
-      {/each}
-      <path
-        class="shell"
-        d="M30 8 Q50 2 70 8 Q84 12 85 30 L86 170 Q86 192 66 195 Q50 197 34 195 Q14 192 14 170 L15 30 Q16 12 30 8 Z"
+    <div class="body">
+      <VehicleShape
+        kind={vehicleKind(car)}
+        colour={car.colour}
+        levels={{ fl: byWheel.fl.status.level, fr: byWheel.fr.status.level, rl: byWheel.rl.status.level, rr: byWheel.rr.status.level }}
+        label="{car.name}, {kindLabel.toLowerCase()}, seen from above, front at the top"
       />
-      <path class="glass" d="M24 62 Q50 50 76 62 L72 84 Q50 78 28 84 Z" />
-      <path class="glass" d="M28 150 Q50 155 72 150 L75 168 Q50 176 25 168 Z" />
-      <rect class="roof" x="27" y="88" width="46" height="58" rx="6" />
-      <path class="lamp" d="M22 14 L34 10 L32 16 Z M78 14 L66 10 L68 16 Z" />
-    </svg>
+    </div>
     <div class="side right">
       {@render tyreBox('fr')}
       {@render tyreBox('rr')}
@@ -205,6 +203,8 @@
 <style>
   .car {
     display: grid;
+    /* Extra height (a card made taller on the dashboard) goes to the tyres. */
+    grid-template-rows: auto auto 1fr;
     gap: 8px;
     min-width: 0;
     border-left: 4px solid var(--border);
@@ -272,7 +272,7 @@
   }
   .overlay {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(64px, 96px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(64px, 0.4fr) minmax(0, 1fr);
     gap: 8px;
     align-items: stretch;
   }
@@ -283,41 +283,9 @@
   }
   .body {
     width: 100%;
-    height: auto;
+    max-width: 180px;
+    justify-self: center;
     align-self: center;
-  }
-  .shell {
-    fill: var(--surface-2);
-    stroke: var(--muted);
-    stroke-width: 1.5;
-  }
-  .glass {
-    fill: color-mix(in srgb, var(--accent) 25%, transparent);
-    stroke: var(--muted);
-    stroke-width: 0.8;
-  }
-  .roof {
-    fill: var(--surface);
-    stroke: var(--border);
-  }
-  .lamp {
-    fill: var(--muted);
-  }
-  .wheel {
-    fill: var(--muted);
-    opacity: 0.6;
-  }
-  .wheel.ok {
-    fill: var(--ok);
-    opacity: 1;
-  }
-  .wheel.amber {
-    fill: var(--warn);
-    opacity: 1;
-  }
-  .wheel.red {
-    fill: var(--bad);
-    opacity: 1;
   }
   .tyre {
     display: flex;

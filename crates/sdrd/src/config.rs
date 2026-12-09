@@ -83,6 +83,9 @@ pub struct Config {
     pub audio_viewers: bool,
     /// Concurrent live-audio listeners (0 turns live audio off).
     pub audio_max_listeners: usize,
+    /// DVLA Vehicle Enquiry Service key: looks up a UK vehicle's colour and
+    /// make from its registration. None = no lookup.
+    pub dvla_api_key: Option<String>,
     pub mqtt: Option<MqttConfig>,
 }
 
@@ -211,6 +214,7 @@ impl Config {
             ism_viewers: parse_bool("SDRD_ISM_VIEWERS", false)?,
             audio_viewers: parse_bool("SDRD_AUDIO_VIEWERS", false)?,
             audio_max_listeners: parse("SDRD_AUDIO_MAX_LISTENERS", 4)?,
+            dvla_api_key: var("SDRD_DVLA_API_KEY"),
             mqtt: match var("SDRD_MQTT_HOST") {
                 None => None,
                 Some(host) => Some(MqttConfig {

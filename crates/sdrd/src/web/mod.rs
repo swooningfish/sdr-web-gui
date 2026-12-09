@@ -130,6 +130,7 @@ pub fn router(state: AppState) -> Router {
         .route("/events/{id}/burst.cs8", get(sensors::event_burst_iq))
         .route("/dashboard", get(sensors::dashboard))
         .route("/cars", get(car_routes::get).put(car_routes::set))
+        .route("/cars/lookup", get(car_routes::lookup_status).post(car_routes::lookup))
         .route("/dashboard/order", axum::routing::put(sensors::set_dashboard_order))
         .route("/events", get(sensors::recent_events))
         .route("/decoders/rtl_433", get(sensors::get_rtl433).put(sensors::set_rtl433))

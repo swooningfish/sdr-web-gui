@@ -20,6 +20,8 @@
   import { confirmAsk } from '../lib/confirm.svelte';
   import DeviceIdent from './DeviceIdent.svelte';
   import Sparkline from './Sparkline.svelte';
+  import ResizeHandle from './ResizeHandle.svelte';
+  import { cardStyle, gridCols } from '../lib/dashlayout.svelte';
 
   let {
     isAdmin,
@@ -36,11 +38,18 @@
   let loaded = $state(false);
   let denied = $state(false);
   let err = $state<string | null>(null);
+  /** Layout editing: resize cards (any viewer, kept in this browser), and for
+   * admins move, reset or remove sensors. */
   let editing = $state(false);
+  const GAP = 16;
+  let vehiclesW = $state(0);
+  let sensorsW = $state(0);
+  const vehicleCols = $derived(gridCols(vehiclesW, 380, GAP));
+  const sensorCols = $derived(gridCols(sensorsW, 340, GAP));
   let busy = $state(false);
   let now = $state(Date.now());
 
-  // Cars with a TPMS sensor per tyre.
+  // Vehicles (cars in the API) with a TPMS sensor per tyre.
   let cars = $state<CarsConfig | null>(null);
   let tpms = $state<Device[]>([]);
   let unit = $state<PressureUnit>(loadUnit());
@@ -120,7 +129,12 @@
   }
 
   async function deleteCar(c: Car) {
-    if (!cars || !confirm(`Delete ${c.name}? Its sensor assignments go with it.`)) return;
+    if (!cars) return;
+    const ok = await confirmAsk(`Delete ${c.name}? Its sensor assignments go with it.`, {
+      ok: 'Delete vehicle',
+      danger: true,
+    });
+    if (!ok) return;
     if (await storeCars({ ...cars, cars: cars.cars.filter((x) => x.id !== c.id) })) editingCar = null;
   }
 
@@ -131,7 +145,7 @@
   }
 
   function newCar(): Car {
-    return { id: 0, name: '', reg: '', front_kpa: 0, rear_kpa: 0, tyres: {} };
+    return { id: 0, name: '', kind: 'car', colour: null, reg: '', front_kpa: 0, rear_kpa: 0, tyres: {} };
   }
 
   function fail(e: unknown) {
@@ -282,7 +296,7 @@
     }
   }
 
-  /** Reset the high and low of every sensor fitted to a car. */
+  /** Reset the high and low of every sensor fitted to a vehicle. */
   async function resetCarRange(c: Car) {
     const ids = new Set<number>();
     for (const t of Object.values(c.tyres)) {
@@ -342,18 +356,29 @@
 {:else}
   <div class="head">
     <h2>Dashboard</h2>
-    {#if isAdmin && devices.length > 0}
-      <button type="button" class="small" class:active={editing} onclick={() => (editing = !editing)}
-        >{editing ? 'Done' : 'Edit layout'}</button
+    {#if devices.length > 0 || (cars?.cars.length ?? 0) > 0}
+      <button
+        type="button"
+        class="small"
+        class:active={editing}
+        aria-pressed={editing}
+        data-testid="edit-layout"
+        onclick={() => (editing = !editing)}>{editing ? 'Done' : 'Edit layout'}</button
       >
     {/if}
   </div>
   {#if err}<p class="error">{err}</p>{/if}
+  {#if editing}
+    <p class="edit-hint small-text" role="status">
+      Drag a card's corner grip to make it wider or taller (double-click the grip to reset). Sizes are kept in this
+      browser{isAdmin ? '; the buttons on each sensor move or remove it for everyone' : ''}.
+    </p>
+  {/if}
 
   {#if cars && (cars.cars.length > 0 || isAdmin)}
     <section class="cars" aria-labelledby="cars-h">
       <div class="head sub">
-        <h3 id="cars-h">Cars</h3>
+        <h3 id="cars-h">Vehicles</h3>
         <div class="tools">
           <div class="seg" role="group" aria-label="Pressure unit">
             {#each UNITS as u (u.id)}
@@ -373,7 +398,7 @@
               }}>Warnings…</button
             >
             <button type="button" class="small" disabled={!!editingCar} onclick={() => (editingCar = newCar())}
-              >Add car</button
+              >Add vehicle</button
             >
           {/if}
         </div>
@@ -418,14 +443,14 @@
       {#if cars.cars.length === 0 && !editingCar}
         <section class="panel">
           <p class="muted">
-            Add your car to see each tyre's pressure from its TPMS sensor, with a warning when one is low or goes
-            quiet.
+            Add a car, van or other vehicle to see each tyre's pressure from its TPMS sensor, with a warning when one
+            is low or goes quiet.
           </p>
         </section>
       {/if}
 
       {#if cars.cars.length > 0}
-        <div class="grid cars-grid">
+        <div class="grid cars-grid" bind:clientWidth={vehiclesW}>
           {#each cars.cars as c (c.id)}
             {#if editingCar && editingCar.id === c.id}
               <CarEditor
@@ -440,6 +465,7 @@
                 ondelete={() => deleteCar(c)}
               />
             {:else}
+              <div class="cell" class:editing style={cardStyle(`v:${c.id}`, vehicleCols)}>
               <CarCard
                 car={c}
                 devices={tpms}
@@ -453,6 +479,8 @@
                 onresetrange={() => resetCarRange(c)}
                 {onopen}
               />
+              {#if editing}<ResizeHandle key="v:{c.id}" cols={vehicleCols} label={c.name} />{/if}
+              </div>
             {/if}
           {/each}
         </div>
@@ -470,14 +498,14 @@
       </p>
     </section>
   {:else}
-    <div class="grid">
+    <div class="grid" bind:clientWidth={sensorsW}>
       {#each devices as d, i (d.id)}
         {@const h = history[d.id] ?? []}
         {@const stale = isStale(d, h)}
         {@const ms = metrics(d, h)}
         {@const r = d.last_data}
         {@const from = chartFrom(h)}
-        <article class="panel card" class:stale>
+        <article class="panel card" class:stale class:editing style={cardStyle(`s:${d.id}`, sensorCols)}>
           <header>
             <button type="button" class="title" onclick={() => onopen(d.id)} title="Open sensor details"
               >{deviceTitle(d)}</button
@@ -524,7 +552,7 @@
             <span>{h.length} readings in 24 h</span>
           </footer>
 
-          {#if editing}
+          {#if editing && isAdmin}
             <div class="edit">
               <button type="button" class="small" disabled={busy || i === 0} onclick={() => move(i, -1)}
                 aria-label="Move {deviceTitle(d)} earlier">← Earlier</button
@@ -545,6 +573,7 @@
               <button type="button" class="small danger" disabled={busy} onclick={() => unpin(d)}>Remove</button>
             </div>
           {/if}
+          {#if editing}<ResizeHandle key="s:{d.id}" cols={sensorCols} label={deviceTitle(d)} />{/if}
         </article>
       {/each}
     </div>
@@ -646,9 +675,30 @@
     align-items: start;
   }
   .card {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 6px;
     min-width: 0;
+    position: relative;
+  }
+  /* A vehicle card's slot in the grid: carries its size and grip. */
+  .cell {
+    position: relative;
+    display: grid;
+    min-width: 0;
+  }
+  .editing {
+    outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset: 2px;
+    border-radius: 10px;
+  }
+  .card.editing,
+  .cell.editing > :global(.car) {
+    padding-bottom: 30px;
+  }
+  .edit-hint {
+    margin: -4px 0 12px;
+    color: var(--muted);
   }
   .card.stale .metrics,
   .card.stale .raw {
@@ -680,14 +730,22 @@
   .heard.quiet {
     color: var(--warn);
   }
+  /* The charts share whatever height the card has been given. */
   .metrics {
+    flex: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 1fr;
     gap: 10px;
     margin-top: 6px;
   }
   .metric {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .metric :global(.spark) {
+    flex: 1;
   }
   .value {
     display: flex;
@@ -728,6 +786,7 @@
     overflow-wrap: anywhere;
   }
   footer {
+    margin-top: auto;
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;

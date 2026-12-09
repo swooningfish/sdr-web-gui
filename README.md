@@ -315,34 +315,47 @@ With a spare dongle, see [Extra receivers](#extra-receivers-mesh-sensors-aprs).
 - **Track** a device to keep it beyond the retention period and publish it to Home Assistant.
 - Viewers can't see sensor data unless `SDRD_ISM_VIEWERS=true` (it's other people's TPMS IDs).
 
-### Cars and tyre pressures
+### Vehicles and tyre pressures
 
 <img src="docs/screenshots/cars.png" alt="A car on the dashboard seen from above, each tyre with its pressure, temperature and last reading; the rear left is amber, 16 % low" width="420" align="right">
 
-The **Dashboard** can show your cars with the TPMS sensor on each tyre:
+The **Dashboard** can show your vehicles with the TPMS sensor on each tyre:
 
-- **Add car** (admins): a name, the registration, and the recommended front and rear
+- **Add vehicle** (admins): a name, its type (**car, SUV / 4x4, van, pickup or truck**, which
+  sets the outline drawn), its colour, the registration, and the recommended front and rear
   pressures from the sticker in the driver's door pillar (or fuel flap, or handbook). Any tyre,
   including the spare, can have its own pressure instead. There's no free, reliable lookup of
-  pressures by registration, so these are typed in; a lookup could be added later.
+  pressures by registration, so these are typed in.
+- **Look up** next to the registration fills in the colour (and the name, from the make, if
+  it's empty) from the DVLA's Vehicle Enquiry Service, for UK registrations. It's free but
+  needs a key: register on the
+  [DVLA developer portal](https://developer-portal.driver-vehicle-licensing.api.gov.uk) and set
+  `SDRD_DVLA_API_KEY` in `.env`. Without a key the button isn't shown. The registration is
+  sent to the DVLA only when you press it.
 - Pick each tyre's sensor (FL, FR, RL, RR, optional spare) from the TPMS sensors rtl_433 has
   heard, listed with their make, ID, last pressure and when they were last heard, or type an
   ID (as rtl_433 prints it, often also on the sensor). A sensor belongs to one tyre: picking it
   again moves it.
-- Each car is drawn from above with every tyre's pressure, temperature (if the sensor sends
+- Each vehicle is drawn from above, in its colour, with every tyre's pressure, temperature (if the sensor sends
   it), its highest and lowest pressure in the last 24 h, and the age of its reading. A tyre turns **amber** when its last reading is 10 % or more
   below its recommended pressure and **red** at 20 % or more; the car's card sums up the
   warnings. Sensors sleep while the car is parked, so a quiet sensor isn't a warning: readings
   older than 30 minutes are just shown faded, and a sensor not heard yet stays grey.
   **Warnings…** changes the three limits.
-- On the **Sensors** tab, a sensor fitted to a car is badged with the car, its registration
+- On the **Sensors** tab, a sensor fitted to a vehicle is badged with the vehicle, its registration
   and the tyre (e.g. *Toyota · GU15 RUO · FR*), and its details say *Fitted to*.
 - **PSI / kPa / bar** switches the unit for display and entry (remembered per browser);
   pressures are stored in kPa. Readings arrive in whatever unit the sensor uses and are
   converted.
 - Sensors are only heard while rtl_433 is: keep 433.92 MHz in the tuned band (ISM preset,
-  rotation, or a spare dongle for Sensors). Cars are visible to whoever can see sensor data.
-  Stored in the settings table (`tpms_cars`); API `GET/PUT /api/cars`.
+  rotation, or a spare dongle for Sensors). Vehicles are visible to whoever can see sensor data.
+  Stored in the settings table (`tpms_cars`); API `GET/PUT /api/cars` (called cars there, which
+  came first), `POST /api/cars/lookup` `{"reg": "AB12CDE"}` for the DVLA.
+- **Edit layout** on the dashboard outlines every card with a corner grip: drag it to make a
+  card span more columns or stand taller (charts grow with it); double-click the grip, or press
+  Home on it, to reset. Arrow keys resize it a step at a time. Sizes are kept per browser, so a
+  wall screen and a phone can differ. Admins also get each sensor's move, reset and remove
+  buttons there.
 <br clear="right">
 
 ## APRS (Direwolf)

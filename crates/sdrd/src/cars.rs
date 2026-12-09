@@ -1,4 +1,6 @@
-//! Cars and the TPMS sensor on each tyre, for the dashboard's car view.
+//! Vehicles (cars, SUVs, vans, pickups, trucks) and the TPMS sensor on each
+//! tyre, for the dashboard's vehicle view. Called cars in the API and storage,
+//! which came first.
 //!
 //! Kept as one JSON value in the `settings` table. Pressures are stored in
 //! kPa; the browser converts to the viewer's unit (PSI, kPa or bar). Sensors
@@ -24,6 +26,19 @@ pub enum Wheel {
     Spare,
 }
 
+/// What the vehicle is, for the outline drawn on its card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VehicleKind {
+    #[default]
+    Car,
+    /// SUV or 4x4.
+    Suv,
+    Van,
+    Pickup,
+    Truck,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tyre {
@@ -45,6 +60,12 @@ pub struct Car {
     #[serde(default)]
     pub id: u32,
     pub name: String,
+    /// Absent in configs saved before vehicle types: a car.
+    #[serde(default)]
+    pub kind: VehicleKind,
+    /// Body colour as `#rrggbb`, for its outline; None = neutral.
+    #[serde(default)]
+    pub colour: Option<String>,
     #[serde(default)]
     pub reg: String,
     /// Recommended pressures (kPa), from the door-pillar sticker or handbook.
@@ -112,7 +133,7 @@ impl CarsConfig {
             return Err("thresholds: stale time must be 1 minute to 7 days".into());
         }
         if self.cars.len() > MAX_CARS {
-            return Err(format!("at most {MAX_CARS} cars"));
+            return Err(format!("at most {MAX_CARS} vehicles"));
         }
         let mut next_id = self.cars.iter().chain(&before.cars).map(|c| c.id).max().unwrap_or(0) + 1;
         let mut ids = HashSet::new();
@@ -120,9 +141,16 @@ impl CarsConfig {
         for car in &mut self.cars {
             car.name = clean_text("name", &car.name, 40)?;
             if car.name.is_empty() {
-                return Err("every car needs a name".into());
+                return Err("every vehicle needs a name".into());
             }
             car.reg = clean_text("registration", &car.reg, 12)?.to_uppercase();
+            car.colour = match car.colour.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(c) if c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) => {
+                    Some(c.to_lowercase())
+                }
+                Some(_) => return Err(format!("{}: colour must be #rrggbb", car.name)),
+            };
             check_kpa(&car.name, car.front_kpa)?;
             check_kpa(&car.name, car.rear_kpa)?;
             if car.id == 0 || !ids.insert(car.id) {
@@ -172,7 +200,7 @@ mod tests {
     use super::*;
 
     fn car(name: &str) -> Car {
-        Car { id: 0, name: name.into(), reg: " ab12 cde ".into(), front_kpa: 230.0, rear_kpa: 250.0, tyres: BTreeMap::new() }
+        Car { id: 0, name: name.into(), kind: VehicleKind::Car, colour: None, reg: " ab12 cde ".into(), front_kpa: 230.0, rear_kpa: 250.0, tyres: BTreeMap::new() }
     }
 
     fn with_sensor(mut c: Car, w: Wheel, id: &str) -> Car {
@@ -216,6 +244,13 @@ mod tests {
         assert!(CarsConfig { cars: vec![], thresholds: t }.normalise(&none).is_err());
         let t = Thresholds { stale_min: 0, ..Default::default() };
         assert!(CarsConfig { cars: vec![], thresholds: t }.normalise(&none).is_err());
+        let mut c = car("A");
+        c.colour = Some("blue".into());
+        assert!(CarsConfig { cars: vec![c], ..Default::default() }.normalise(&none).is_err());
+        let mut c = car("A");
+        c.colour = Some("#1A2B3C".into());
+        let out = CarsConfig { cars: vec![c], ..Default::default() }.normalise(&none).unwrap();
+        assert_eq!(out.cars[0].colour.as_deref(), Some("#1a2b3c"));
         let bad = with_sensor(car("A"), Wheel::Spare, "12 34");
         assert!(CarsConfig { cars: vec![bad], ..Default::default() }.normalise(&none).is_err());
     }
@@ -237,5 +272,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(v.cars[0].tyres[&Wheel::Spare].kpa, Some(420.0));
+        // Saved before vehicle types: a car.
+        assert_eq!(v.cars[0].kind, VehicleKind::Car);
+        let van: Car =
+            serde_json::from_str(r#"{"name":"Van","kind":"van","front_kpa":300,"rear_kpa":350}"#).unwrap();
+        assert_eq!(van.kind, VehicleKind::Van);
+        assert!(serde_json::from_str::<Car>(r#"{"name":"X","kind":"boat","front_kpa":300,"rear_kpa":350}"#).is_err());
     }
 }

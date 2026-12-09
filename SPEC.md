@@ -261,15 +261,19 @@ Along the way (from requests during the build, and Greg's own commits):
   delete. Admins can reset a sensor's high/low and clear its history
   (`POST /api/devices/{id}/clear-history`: deletes its readings and bursts, keeps the sensor,
   its name, dashboard place and car tyre).
-- **Cars (TPMS):** cars on the dashboard with a TPMS sensor per tyre (FL, FR, RL, RR,
-  optional spare), picked from the sensors rtl_433 has heard or typed in; one tyre per sensor.
-  Recommended front/rear pressures (per-tyre override) are entered by hand: no reliable free
-  registration lookup exists. Top-down car outline with each tyre's pressure, temperature,
+- **Vehicles (TPMS):** vehicles on the dashboard (type car, SUV/4x4, van, pickup or truck,
+  each with its own top-down outline, and a body colour) with a TPMS sensor per tyre (FL, FR,
+  RL, RR, optional spare), picked from the sensors rtl_433 has heard or typed in; one tyre per
+  sensor. Recommended front/rear pressures (per-tyre override) are entered by hand: no reliable
+  free lookup of pressures exists. Colour (and make, as a default name) can be looked up by UK
+  registration from the DVLA Vehicle Enquiry Service when `SDRD_DVLA_API_KEY` is set
+  (`GET/POST /api/cars/lookup`, admins). Top-down outline with each tyre's pressure, temperature,
   24 h high/low (admins can reset it: `PATCH /api/devices/{id}` `{"reset_range": true}` stores
   `devices.range_from`, and the high/low then starts there) and age of reading; amber at ≥ 10 % below recommended, red at ≥ 20 %, by the last
   reading; readings older than 30 min are faded, never flagged, as sensors sleep while
   parked (all configurable). PSI/kPa/bar per browser, stored in kPa. One JSON value in
-  `settings` (`tpms_cars`, `crate::cars`), `GET/PUT /api/cars`; units and warnings in
+  `settings` (`tpms_cars`, `crate::cars`; `kind` and `colour` default to a plain car),
+  `GET/PUT /api/cars`; units and warnings in
   `web/src/lib/tpms.ts`. Simulator: a car's five Ford TPMS sensors (FSK Manchester, 52 µs)
   on 433.92 MHz every 20 s, rear left soft. The Sensors tab badges a fitted sensor with its
   car, registration and tyre.

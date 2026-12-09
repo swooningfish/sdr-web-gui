@@ -1,7 +1,19 @@
 <script lang="ts">
-  import type { Car, Device, Tyre, Wheel } from '../lib/api';
+  import { api, type Car, type Device, type Tyre, type VehicleKind, type Wheel } from '../lib/api';
   import { relTime } from '../lib/format';
-  import { WHEELS, entryValue, formatPressure, readingKpa, toKpa, unitInfo, type PressureUnit } from '../lib/tpms';
+  import {
+    VEHICLE_COLOURS,
+    VEHICLE_KINDS,
+    WHEELS,
+    colourFromName,
+    entryValue,
+    formatPressure,
+    readingKpa,
+    toKpa,
+    unitInfo,
+    vehicleKind,
+    type PressureUnit,
+  } from '../lib/tpms';
   import SensorPicker, { type PickerOption } from './SensorPicker.svelte';
 
   let {
@@ -15,9 +27,9 @@
     oncancel,
     ondelete,
   }: {
-    /** The car being edited (id 0 = new). */
+    /** The vehicle being edited (id 0 = new). */
     car: Car;
-    /** The other cars, to show which sensors are taken. */
+    /** The other vehicles, to show which sensors are taken. */
     others: Car[];
     /** TPMS sensors heard by rtl_433, most recent first. */
     devices: Device[];
@@ -35,6 +47,13 @@
   // Form state, in the display unit; seeded once from the car.
   let name = $state('');
   let reg = $state('');
+  let kind = $state<VehicleKind>('car');
+  let colour = $state<string | null>(null);
+  /** Registration lookup (DVLA): offered only when the server has a key. */
+  let canLookup = $state(false);
+  let looking = $state(false);
+  let lookupMsg = $state<string | null>(null);
+  let lookupErr = $state(false);
   let front = $state<number | null>(null);
   let rear = $state<number | null>(null);
   let rows = $state<Record<Wheel, Row>>({} as Record<Wheel, Row>);
@@ -46,6 +65,8 @@
     seeded = true;
     name = car.name;
     reg = car.reg;
+    kind = vehicleKind(car);
+    colour = car.colour ?? null;
     front = car.id || car.front_kpa ? entryValue(car.front_kpa, unit) : null;
     rear = car.id || car.rear_kpa ? entryValue(car.rear_kpa, unit) : null;
     rows = Object.fromEntries(
@@ -63,6 +84,39 @@
       }),
     ) as Record<Wheel, Row>;
   });
+
+  $effect(() => {
+    api
+      .vehicleLookupEnabled()
+      .then((r) => (canLookup = r.enabled))
+      .catch(() => (canLookup = false));
+  });
+
+  async function lookup() {
+    if (!reg.trim()) return;
+    looking = true;
+    lookupMsg = null;
+    lookupErr = false;
+    try {
+      const v = await api.lookupVehicle(reg);
+      const hex = colourFromName(v.colour);
+      if (hex) colour = hex;
+      if (!name.trim() && v.make) name = titleCase(v.make);
+      const what = [v.year, v.make && titleCase(v.make), v.colour && v.colour.toLowerCase(), v.fuel?.toLowerCase()]
+        .filter(Boolean)
+        .join(' · ');
+      lookupMsg = `DVLA: ${what || 'found, no details'}${v.colour && !hex ? ' (colour not in the list, pick one)' : ''}`;
+    } catch (e) {
+      lookupErr = true;
+      lookupMsg = e instanceof Error ? e.message : String(e);
+    } finally {
+      looking = false;
+    }
+  }
+
+  function titleCase(s: string): string {
+    return s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  }
 
   /** Where else a sensor is fitted: "Van · RL", or "FR" on this car. */
   function takenBy(id: string, wheel: Wheel): string | null {
@@ -140,7 +194,7 @@
   function save(e: SubmitEvent) {
     e.preventDefault();
     err = null;
-    if (!name.trim()) return void (err = 'Give the car a name.');
+    if (!name.trim()) return void (err = 'Give the vehicle a name.');
     if (!front || !rear || front <= 0 || rear <= 0)
       return void (err = `Enter the recommended front and rear pressures (${u.label}).`);
     const seen = new Set<string>();
@@ -158,6 +212,8 @@
     onsave({
       id: car.id,
       name: name.trim(),
+      kind,
+      colour,
       reg: reg.trim().toUpperCase(),
       front_kpa: toKpa(front, unit),
       rear_kpa: toKpa(rear, unit),
@@ -167,11 +223,25 @@
 </script>
 
 <form class="panel editor" onsubmit={save} data-testid="car-editor">
-  <h3>{car.id ? `Edit ${car.name}` : 'Add a car'}</h3>
+  <h3>{car.id ? `Edit ${car.name}` : 'Add a vehicle'}</h3>
   <div class="fields">
     <label>Name <input bind:value={name} maxlength="40" placeholder="e.g. Fiesta" required /></label>
     <label
-      >Registration <input bind:value={reg} maxlength="12" placeholder="e.g. AB12 CDE" autocapitalize="characters" /></label
+      >Type
+      <select bind:value={kind}>
+        {#each VEHICLE_KINDS as k (k.id)}<option value={k.id}>{k.label}</option>{/each}
+      </select></label
+    >
+    <label
+      >Registration
+      <span class="reg-row">
+        <input bind:value={reg} maxlength="12" placeholder="e.g. AB12 CDE" autocapitalize="characters" />
+        {#if canLookup}
+          <button type="button" class="small" disabled={looking || !reg.trim()} onclick={lookup}
+            title="Fill in the colour (and name, if empty) from the DVLA">{looking ? 'Looking…' : 'Look up'}</button
+          >
+        {/if}
+      </span></label
     >
     <label
       >Front ({u.label})
@@ -182,6 +252,28 @@
       <input type="number" bind:value={rear} min="0" step={u.step} inputmode="decimal" required /></label
     >
   </div>
+  {#if lookupMsg}<p class="small-text hint" class:error={lookupErr} data-testid="lookup-msg">{lookupMsg}</p>{/if}
+  <fieldset class="colours">
+    <legend>Colour</legend>
+    <button type="button" class="swatch none" class:on={!colour} aria-pressed={!colour} title="No colour"
+      onclick={() => (colour = null)}>–</button
+    >
+    {#each VEHICLE_COLOURS as c (c.hex)}
+      <button
+        type="button"
+        class="swatch"
+        class:on={colour === c.hex}
+        aria-pressed={colour === c.hex}
+        title={c.name}
+        aria-label={c.name}
+        style:background={c.hex}
+        onclick={() => (colour = c.hex)}
+      ></button>
+    {/each}
+    <label class="custom" title="Another colour">
+      <input type="color" value={colour ?? '#888888'} oninput={(e) => (colour = e.currentTarget.value)} aria-label="Another colour" />
+    </label>
+  </fieldset>
   <p class="muted small-text hint">
     Recommended pressures are on the sticker inside the driver's door pillar or fuel flap, or in the handbook (use the
     normal-load figures).
@@ -242,7 +334,7 @@
   </table>
   {#if devices.length === 0}
     <p class="muted small-text">
-      No tyre sensors heard yet. Drive the car past (or let it sit nearby) while the receiver is on 433.92 MHz, or enter
+      No tyre sensors heard yet. Drive the vehicle past (or let it sit nearby) while the receiver is on 433.92 MHz, or enter
       the IDs printed on the sensors.
     </p>
   {/if}
@@ -252,7 +344,7 @@
     <button type="submit" class="primary" disabled={busy}>Save</button>
     <button type="button" onclick={oncancel} disabled={busy}>Cancel</button>
     {#if ondelete}
-      <button type="button" class="danger" onclick={ondelete} disabled={busy}>Delete car</button>
+      <button type="button" class="danger" onclick={ondelete} disabled={busy}>Delete vehicle</button>
     {/if}
   </div>
 </form>
@@ -262,7 +354,7 @@
     display: grid;
     gap: 10px;
     min-width: 0;
-    /* In the cars grid, take a whole row so the sensor labels have room. */
+    /* In the vehicles grid, take a whole row so the sensor labels have room. */
     grid-column: 1 / -1;
     width: 100%;
     max-width: 52rem;
@@ -286,6 +378,61 @@
   }
   .hint {
     margin: 0;
+  }
+  label select {
+    width: 100%;
+  }
+  .reg-row {
+    display: flex;
+    gap: 6px;
+  }
+  .reg-row input {
+    flex: 1;
+    min-width: 0;
+  }
+  .colours {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .colours legend {
+    font-size: 13px;
+    color: var(--muted);
+    padding: 0;
+    margin-bottom: 4px;
+  }
+  .swatch {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    box-shadow: inset 0 0 0 1px #0003;
+  }
+  .swatch.none {
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+  }
+  .swatch.on {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .custom {
+    display: inline-flex;
+  }
+  .custom input {
+    width: 32px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: none;
   }
   .tyres {
     width: 100%;
