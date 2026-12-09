@@ -766,7 +766,7 @@ All settings are `SDRD_*` environment variables. See [.env.example](.env.example
 | `SDRD_SOURCE` | `rtlsdr` | Receiver to start with if none was chosen in the UI: `rtlsdr`, `rtl_tcp`, `synthetic`, or `replay` (with `SDRD_REPLAY_FILE=/data/x.cu8`) |
 | `SDRD_RTLTCP` | – | `host:port` of an rtl_tcp server to list under Source: Network (required for `SDRD_SOURCE=rtl_tcp`) |
 | `SDRD_ADSB_DEVICE` | `off` | ADS-B receiver if none was chosen in the UI: a device id (`sn:…`, `idx:1`, `tcp:host:port`, `sim-v4`) or `off` |
-| `SDRD_CENTER_HZ` | `145300000` | Startup centre frequency |
+| `SDRD_CENTER_HZ` | `145300000` | Centre frequency for a first start; after that sdrd comes back on the frequency, sample rate, gain and PPM it was last running with |
 | `SDRD_SAMPLE_RATE` | `2048000` | Startup sample rate |
 | `SDRD_GAIN` | `auto` | `auto` or dB |
 | `SDRD_FFT_SIZE` / `SDRD_FPS` | `2048` / `20` | Waterfall resolution and rate |

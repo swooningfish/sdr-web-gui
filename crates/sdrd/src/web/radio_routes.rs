@@ -11,6 +11,9 @@ use crate::radio::{covers, parse_tcp_addr, DeviceInfo, RadioPatch, RadioSettings
 pub const DEVICE_KEY: &str = "radio.device";
 /// Settings key for the rtl_tcp servers added in the UI (`host:port` list).
 pub const TCP_SERVERS_KEY: &str = "radio.rtl_tcp";
+/// Settings key for the main receiver's tuning (frequency, rate, gain…), so a
+/// restart carries on where it was.
+pub const SETTINGS_KEY: &str = "radio.settings";
 
 pub async fn get_state(State(state): State<AppState>, _user: AuthUser) -> Json<RadioState> {
     Json(state.radio.state())

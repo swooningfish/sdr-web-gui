@@ -47,7 +47,7 @@ mod system_routes;
 mod users;
 mod ws;
 
-pub use radio_routes::{DEVICE_KEY, TCP_SERVERS_KEY};
+pub use radio_routes::{DEVICE_KEY, SETTINGS_KEY, TCP_SERVERS_KEY};
 
 #[derive(Clone)]
 pub struct AppState {

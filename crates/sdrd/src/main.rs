@@ -80,6 +80,7 @@ async fn serve() -> Result<()> {
     let (iq_tx, _) = broadcast::channel(16);
     let saved_device = db::get_setting::<String>(&db, web::DEVICE_KEY).await.ok().flatten();
     let saved_tcp = db::get_setting::<Vec<String>>(&db, web::TCP_SERVERS_KEY).await.ok().flatten();
+    let saved_settings = db::get_setting::<radio::RadioSettings>(&db, web::SETTINGS_KEY).await.ok().flatten();
     let registry = radio::Registry::new(&cfg, saved_tcp.unwrap_or_default());
     let radio = radio::spawn(
         &cfg,
@@ -87,8 +88,39 @@ async fn serve() -> Result<()> {
         registry.clone(),
         iq_tx.clone(),
         saved_device,
-        radio::main_settings(&cfg),
+        radio::main_settings(&cfg, saved_settings),
     )?;
+    // Save the main receiver's tuning whenever it settles, so a restart or
+    // rebuild comes back on the same frequency.
+    {
+        let db = db.clone();
+        let mut rx = radio.subscribe();
+        tokio::spawn(async move {
+            let mut last: Option<radio::RadioSettings> = None;
+            while rx.changed().await.is_ok() {
+                // Wait for a quiet second, so a scan sweep isn't written step by step.
+                loop {
+                    match tokio::time::timeout(Duration::from_secs(1), rx.changed()).await {
+                        Ok(Ok(())) => continue,
+                        Ok(Err(_)) => return,
+                        Err(_) => break,
+                    }
+                }
+                let (s, can_tune) = {
+                    let st = rx.borrow();
+                    (st.settings.clone(), st.can_tune)
+                };
+                // A recording's settings come from the file, not the user.
+                if !can_tune || last.as_ref() == Some(&s) {
+                    continue;
+                }
+                match db::set_setting(&db, web::SETTINGS_KEY, &s).await {
+                    Ok(()) => last = Some(s),
+                    Err(e) => tracing::warn!("saving radio settings failed: {e}"),
+                }
+            }
+        });
+    }
     // The second receiver, for ADS-B ("off" unless one was chosen).
     let (adsb_iq_tx, _) = broadcast::channel(16);
     let adsb_device = db::get_setting::<String>(&db, adsb::DEVICE_KEY).await.ok().flatten();

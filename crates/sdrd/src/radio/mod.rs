@@ -694,16 +694,30 @@ fn initial_device(cfg: &Config, role: Role, saved: Option<String>) -> String {
     }
 }
 
-/// Settings the main receiver starts with.
-pub fn main_settings(cfg: &Config) -> RadioSettings {
-    RadioSettings {
+/// Settings the main receiver starts with: the ones it was last running with
+/// if they were saved and are still valid, else what the environment says.
+pub fn main_settings(cfg: &Config, saved: Option<RadioSettings>) -> RadioSettings {
+    let base = RadioSettings {
         center_hz: cfg.center_hz,
         sample_rate: cfg.sample_rate,
         gain_db: cfg.gain_db,
         ppm: cfg.ppm,
         bias_tee: cfg.bias_tee,
         direct_sampling: 0,
-    }
+    };
+    let Some(s) = saved else { return base };
+    // Validate through the same checks as a patch.
+    base.apply_patch(&RadioPatch {
+        center_hz: Some(s.center_hz),
+        sample_rate: Some(s.sample_rate),
+        gain_db: s.gain_db,
+        auto_gain: Some(s.gain_db.is_none()),
+        ppm: Some(s.ppm),
+        bias_tee: Some(s.bias_tee),
+        direct_sampling: Some(s.direct_sampling),
+    })
+    .inspect_err(|e| tracing::warn!("ignoring saved radio settings: {e}"))
+    .unwrap_or(base)
 }
 
 pub fn spawn(
