@@ -137,12 +137,13 @@ async fn serve() -> Result<()> {
         adsb_device,
         adsb_settings.radio(),
     )?;
-    // Extra receivers for Mesh, Sensors and APRS ("off": use the main one).
+    // Extra receivers for Mesh, Sensors, APRS and FT8 ("off": use the main one).
     let mut extra = Vec::new();
     for (u, tuning) in [
         (receivers::Use::Mesh, receivers::mesh_tuning()),
         (receivers::Use::Sensors, receivers::sensors_tuning(433_920_000)),
         (receivers::Use::Aprs, receivers::aprs_tuning(&[144_800_000, 145_825_000])),
+        (receivers::Use::Ft8, receivers::ft8_tuning(14_074_000)),
     ] {
         let device = db::get_setting::<String>(&db, &u.device_key()).await.ok().flatten();
         let settings = db::get_setting::<receivers::ReceiverSettings>(&db, &u.settings_key())
@@ -153,9 +154,9 @@ async fn serve() -> Result<()> {
             .unwrap_or_default();
         extra.push(receivers::spawn(&cfg, u, registry.clone(), &radio, &iq_tx, device, settings, tuning)?);
     }
-    let [mesh_rx, sensors_rx, aprs_rx]: [receivers::AuxReceiver; 3] =
+    let [mesh_rx, sensors_rx, aprs_rx, ft8_rx]: [receivers::AuxReceiver; 4] =
         extra.try_into().map_err(|_| anyhow::anyhow!("extra receivers"))?;
-    let receivers = receivers::Receivers { mesh: mesh_rx, sensors: sensors_rx, aprs: aprs_rx };
+    let receivers = receivers::Receivers { mesh: mesh_rx, sensors: sensors_rx, aprs: aprs_rx, ft8: ft8_rx };
     let (waterfall_tx, _) = broadcast::channel(8);
     dsp::waterfall::spawn(iq_tx.subscribe(), waterfall_tx.clone(), cfg.fft_size, cfg.fps);
     // Signal labels, worked out while anyone is watching the spectrum.
@@ -183,6 +184,7 @@ async fn serve() -> Result<()> {
         doppler_rx.clone(),
     )
     .await?;
+    let ft8 = decoders::ft8::spawn(&db, cfg.ft8d_path.clone(), receivers.ft8.feed(), events_tx.clone()).await?;
     let (sstv_rows_tx, _) = broadcast::channel(256);
     let sstv = decoders::sstv::spawn(
         &db,
@@ -232,6 +234,10 @@ async fn serve() -> Result<()> {
             let all: Vec<u64> = cfg.channels.iter().map(|c| c.frequency_hz).collect();
             receivers::aprs_tuning(if on.is_empty() { &all } else { &on })
         });
+    }
+    {
+        let ft8 = ft8.clone();
+        receivers.ft8.follow(move || receivers::ft8_tuning(ft8.config().receiver_hz));
     }
     let (event_feed, _) = broadcast::channel(256);
     tokio::spawn(events::run(
@@ -285,6 +291,7 @@ async fn serve() -> Result<()> {
         limiter: Arc::new(Mutex::new(auth::RateLimiter::new(Duration::from_secs(15 * 60)))),
         rtl433,
         aprs,
+        ft8,
         sstv,
         sstv_rows_tx,
         iq_tx: iq_tx.clone(),

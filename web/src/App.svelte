@@ -22,6 +22,7 @@
   import Sensors from './components/Sensors.svelte';
   import Dashboard from './components/Dashboard.svelte';
   import Aprs from './components/Aprs.svelte';
+  import Ft8 from './components/Ft8.svelte';
   import Aircraft from './components/Aircraft.svelte';
   import Mesh from './components/Mesh.svelte';
   import Sstv from './components/Sstv.svelte';
@@ -55,6 +56,7 @@
   let sensors = $state<ReturnType<typeof Sensors> | undefined>();
   let dashboard = $state<ReturnType<typeof Dashboard> | undefined>();
   let aprs = $state<ReturnType<typeof Aprs> | undefined>();
+  let ft8 = $state<ReturnType<typeof Ft8> | undefined>();
   let sstv = $state<ReturnType<typeof Sstv> | undefined>();
   let passes = $state<ReturnType<typeof Passes> | undefined>();
   let receiver = $state<ReturnType<typeof ReceiverBar> | undefined>();
@@ -140,6 +142,7 @@
       onRadio: (st) => (radio = st),
       onEvent: (d, ev) => {
         if (d.decoder === 'aprs') aprs?.push(d, ev);
+        else if (d.decoder === 'ft8') ft8?.push(d, ev);
         else if (d.decoder === 'sstv') {
           sstv?.push(d, ev);
           passes?.push(d, ev);
@@ -327,6 +330,7 @@
       <button type="button" class="tab" class:active={view === 'dashboard'} onclick={() => (view = 'dashboard')}>Dashboard</button>
       <button type="button" class="tab" class:active={view === 'sensors'} onclick={() => (view = 'sensors')}>Sensors</button>
       <button type="button" class="tab" class:active={view === 'aprs'} onclick={() => (view = 'aprs')}>APRS</button>
+      <button type="button" class="tab" class:active={view === 'ft8'} onclick={() => (view = 'ft8')}>FT8</button>
       <button type="button" class="tab" class:active={view === 'aircraft'} onclick={() => (view = 'aircraft')}>Aircraft</button>
       <button type="button" class="tab" class:active={view === 'mesh'} onclick={() => (view = 'mesh')}>Mesh</button>
       <button type="button" class="tab" class:active={view === 'satellites'} onclick={() => (view = 'satellites')}>Satellites</button>
@@ -419,6 +423,19 @@
         onsettings={() => {
           settingsTab = 'decoders';
           decoderTab = 'aprs';
+          view = 'settings';
+        }}
+      />
+    </div>
+    <div hidden={view !== 'ft8'}>
+      <Ft8
+        bind:this={ft8}
+        {isAdmin}
+        {radio}
+        active={view === 'ft8'}
+        onsettings={() => {
+          settingsTab = 'decoders';
+          decoderTab = 'ft8';
           view = 'settings';
         }}
       />

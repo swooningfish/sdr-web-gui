@@ -9,6 +9,7 @@ export const VIEWS = [
   'dashboard',
   'sensors',
   'aprs',
+  'ft8',
   'aircraft',
   'mesh',
   'satellites',
@@ -24,7 +25,7 @@ export const SETTINGS_TABS = ['receiver', 'decoders', 'rotation', 'passes', 'int
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** The parts of Settings → Decoders (`#settings/decoders/mesh`). */
-export const DECODER_TABS = ['ism', 'aprs', 'sstv', 'mesh'] as const;
+export const DECODER_TABS = ['ism', 'aprs', 'ft8', 'sstv', 'mesh'] as const;
 export type DecoderTab = (typeof DECODER_TABS)[number];
 
 export interface Route {
@@ -40,6 +41,7 @@ const TITLES: Record<View, string> = {
   dashboard: 'Dashboard',
   sensors: 'Sensors',
   aprs: 'APRS',
+  ft8: 'FT8',
   aircraft: 'Aircraft',
   mesh: 'Mesh',
   satellites: 'Satellites',

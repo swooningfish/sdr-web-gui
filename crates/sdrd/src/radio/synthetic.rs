@@ -48,6 +48,8 @@ enum Kind {
     M17 { period: f64 },
     /// An aircraft's ADS-B squitters on 1090 MHz (index into the flights).
     Aircraft { idx: usize },
+    /// An FT8 station (index into `FT8_STATIONS`), every other 15 s slot.
+    Ft8 { station: usize },
     /// LoRa mesh traffic on a preset (index into `mesh::PRESETS`).
     Mesh { preset: usize },
 }
@@ -152,6 +154,38 @@ fn dab_frames() -> &'static [Vec<num_complex::Complex32>] {
             .collect()
     })
 }
+
+/// FT8 channels with stations on them (dial frequencies: 40 m and 20 m).
+const FT8_DIALS: [f64; 2] = [7_074_000.0, 14_074_000.0];
+
+struct Ft8Station {
+    audio_hz: f64,
+    amp: f64,
+    /// Sends in odd-numbered slots rather than even ones.
+    odd: bool,
+    /// The message's 79 tones, from `ft8d -encode "MESSAGE"`.
+    tones: &'static [u8; 79],
+}
+
+const FT8_STATIONS: &[Ft8Station] = &[
+    // CQ G4SIM IO91
+    Ft8Station { audio_hz: 850.0, amp: 0.012, odd: false, tones: b"3140652000000001005517366707405435163140652227174022761601334366030162303140652" },
+    // CQ DL1SIM JO62
+    Ft8Station { audio_hz: 1240.0, amp: 0.006, odd: true, tones: b"3140652000000001045315506510577522053140652330317641221733770652062716333140652" },
+    // CQ K1SIM FN42
+    Ft8Station { audio_hz: 1510.0, amp: 0.003, odd: false, tones: b"3140652000000001005701107406021537663140652343707360725271442427540026233140652" },
+    // CQ JA1SIM PM95
+    Ft8Station { audio_hz: 620.0, amp: 0.004, odd: true, tones: b"3140652000000001107507574316451435623140652477655445177466152067754564673140652" },
+    // CQ VK3SIM QF22
+    Ft8Station { audio_hz: 2010.0, amp: 0.0025, odd: false, tones: b"3140652000000001141011150514353535073140652606266141177104537164403543233140652" },
+    // K1SIM EA3SIM JN11
+    Ft8Station { audio_hz: 1790.0, amp: 0.008, odd: true, tones: b"3140652032505527044607245010521422733140652741752622615332064700411374253140652" },
+    // CQ PY2SIM GG66
+    Ft8Station { audio_hz: 2350.0, amp: 0.0035, odd: false, tones: b"3140652000000001124021224606543536533140652255701260322337574246660333063140652" },
+    // G4SIM SM5SIM -07
+    Ft8Station { audio_hz: 980.0, amp: 0.005, odd: true, tones: b"3140652033076347657066022417462023653140652711122251110745444544453613713140652" },
+];
+const FT8_SYMBOL: f64 = 0.16;
 
 const BEACON_TEXT: &str = "VVV DE GB3SIM IO91 QRV";
 const REPEATER_IDENT: &str = "GB3SR";
@@ -284,6 +318,13 @@ impl SynthGen {
                     em.rds = rds::encode::differential(&rds::encode::groups(pi, 10, name, text));
                 }
                 em
+            }))
+            .chain(FT8_DIALS.iter().flat_map(|&dial| {
+                FT8_STATIONS.iter().enumerate().map(move |(station, s)| {
+                    let mut em = e(dial + s.audio_hz, s.amp, Kind::Ft8 { station });
+                    em.tx_start = f64::NEG_INFINITY;
+                    em
+                })
             }))
             .chain((0..DAB_MUXES.len()).map(|mux| e(DAB_MUXES[mux].0, 0.1, Kind::Dab { mux })))
             .chain([(sim_mesh::MT_PRESET, 1.0), (sim_mesh::MC_PRESET, 1.0 + sim_mesh::MESHCORE_OFFSET)].map(|(preset, first)| {
@@ -586,6 +627,24 @@ impl SynthGen {
                                 em.lora = None;
                                 (offset, false)
                             }
+                        }
+                    }
+                    Kind::Ft8 { station } => {
+                        let s = &FT8_STATIONS[station];
+                        if t >= em.next {
+                            // Slots go by the real clock; sending starts 0.5 s in.
+                            let now = wall_secs() - 0.5;
+                            let odd = if s.odd { 15.0 } else { 0.0 };
+                            let into = (now - odd).rem_euclid(30.0);
+                            if into < 0.5 {
+                                em.tx_start = t;
+                            }
+                            em.next = t + 30.0 - into;
+                        }
+                        let k = (t - em.tx_start) / FT8_SYMBOL;
+                        match s.tones.get(k as usize) {
+                            Some(&tone) => (offset + 6.25 * (tone - b'0') as f64, true),
+                            None => (offset, false),
                         }
                     }
                     Kind::Dab { mux } => {

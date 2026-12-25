@@ -67,6 +67,8 @@ pub struct Config {
     pub rtl433_path: String,
     /// Path to the direwolf binary.
     pub direwolf_path: String,
+    /// Path to the ft8d binary (tools/ft8d).
+    pub ft8d_path: String,
     /// Path to the dsd-neo binary (digital voice decoding for listeners).
     pub dsd_path: String,
     /// Path to ffmpeg (DAB and DAB+ audio for listeners).
@@ -205,6 +207,7 @@ impl Config {
             session_hours: parse("SDRD_SESSION_HOURS", 24 * 7)?,
             rtl433_path: var("SDRD_RTL433_PATH").unwrap_or_else(|| "rtl_433".into()),
             direwolf_path: var("SDRD_DIREWOLF_PATH").unwrap_or_else(|| "direwolf".into()),
+            ft8d_path: var("SDRD_FT8D_PATH").unwrap_or_else(|| "ft8d".into()),
             dsd_path: var("SDRD_DSD_PATH").unwrap_or_else(|| "dsd-neo".into()),
             ffmpeg_path: var("SDRD_FFMPEG_PATH").unwrap_or_else(|| "ffmpeg".into()),
             map_tile_url: var("SDRD_MAP_TILE_URL")

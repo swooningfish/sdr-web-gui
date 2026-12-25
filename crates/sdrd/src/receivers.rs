@@ -1,4 +1,4 @@
-//! Extra receivers for Mesh, Sensors (rtl_433) and APRS.
+//! Extra receivers for Mesh, Sensors (rtl_433), APRS and FT8.
 //!
 //! Each of these decoders normally works from the main receiver's capture,
 //! so it only hears anything while the main receiver is tuned to its band. A
@@ -31,16 +31,18 @@ pub enum Use {
     Mesh,
     Sensors,
     Aprs,
+    Ft8,
 }
 
 impl Use {
-    pub const ALL: [Use; 3] = [Use::Mesh, Use::Sensors, Use::Aprs];
+    pub const ALL: [Use; 4] = [Use::Mesh, Use::Sensors, Use::Aprs, Use::Ft8];
 
     pub fn key(self) -> &'static str {
         match self {
             Use::Mesh => "mesh",
             Use::Sensors => "sensors",
             Use::Aprs => "aprs",
+            Use::Ft8 => "ft8",
         }
     }
 
@@ -53,6 +55,7 @@ impl Use {
             Use::Mesh => radio::Role::Mesh,
             Use::Sensors => radio::Role::Sensors,
             Use::Aprs => radio::Role::Aprs,
+            Use::Ft8 => radio::Role::Ft8,
         }
     }
 
@@ -261,17 +264,23 @@ pub fn aprs_tuning(channels: &[u64]) -> Tuning {
     Tuning { center_hz: center, sample_rate: 2_048_000 }
 }
 
+/// FT8: one band, 250 kHz off centre, in a 1 MS/s capture.
+pub fn ft8_tuning(dial_hz: u64) -> Tuning {
+    Tuning { center_hz: dial_hz + 250_000, sample_rate: 1_024_000 }
+}
+
 /// Mesh: where the main receiver would be tuned to hear every preset.
 pub fn mesh_tuning() -> Tuning {
     Tuning { center_hz: crate::mesh::TUNE_HZ, sample_rate: 1_024_000 }
 }
 
-/// The three extra receivers.
+/// The extra receivers.
 #[derive(Clone)]
 pub struct Receivers {
     pub mesh: AuxReceiver,
     pub sensors: AuxReceiver,
     pub aprs: AuxReceiver,
+    pub ft8: AuxReceiver,
 }
 
 impl Receivers {
@@ -280,6 +289,7 @@ impl Receivers {
             Use::Mesh => &self.mesh,
             Use::Sensors => &self.sensors,
             Use::Aprs => &self.aprs,
+            Use::Ft8 => &self.ft8,
         }
     }
 }
@@ -299,6 +309,8 @@ mod tests {
         let t = aprs_tuning(&[144_800_000]);
         assert!(fits(t.center_hz, t.sample_rate, 144_800_000, 16_000.0));
         assert_ne!(t.center_hz, 144_800_000);
+        let t = ft8_tuning(14_074_000);
+        assert!(fits(t.center_hz, t.sample_rate, 14_075_600, 3_200.0));
         let t = mesh_tuning();
         assert!(crate::mesh::PRESETS.iter().all(|p| crate::mesh::in_band(t.center_hz, t.sample_rate, p)));
     }

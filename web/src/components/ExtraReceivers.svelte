@@ -23,7 +23,7 @@
 </script>
 
 <section class="panel">
-  <h2>Mesh, Sensors and APRS receivers</h2>
+  <h2>Mesh, Sensors, APRS and FT8 receivers</h2>
   <p class="muted small-text">
     These decoders normally listen through the main receiver, so they only hear anything while it's tuned to their band.
     Give one a spare dongle and it listens all the time, alongside the main receiver: the dongle stays on that decoder's

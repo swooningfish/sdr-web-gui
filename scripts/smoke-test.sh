@@ -68,6 +68,12 @@ check "APRS back to the main receiver" 200 "$(code -X POST -b "$JAR" -H "X-CSRF-
 check "APRS rejects 5 channels" 400 "$(code -X PUT -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
   -d '{"enabled":true,"channels":[{"label":"a","frequency_hz":144800000,"enabled":true},{"label":"b","frequency_hz":144800000,"enabled":true},{"label":"c","frequency_hz":144800000,"enabled":true},{"label":"d","frequency_hz":144800000,"enabled":true},{"label":"e","frequency_hz":144800000,"enabled":true}]}' \
   "$BASE/api/aprs")"
+check "FT8 config"             200 "$(code -b "$JAR" "$BASE/api/ft8")"
+check "FT8 stations"           200 "$(code -b "$JAR" "$BASE/api/devices?decoder=ft8&limit=2000")"
+check "FT8 rejects a bad band" 400 "$(code -X PUT -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+  -d '{"enabled":true,"receiver_hz":14074000,"bands":[{"label":"","frequency_hz":14074000,"enabled":true}]}' "$BASE/api/ft8")"
+check "FT8 refuses a dongle without HF" 400 "$(code -X POST -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+  -d '{"id":"sim-r820t"}' "$BASE/api/receivers/ft8/device")"
 check "SSTV config"            200 "$(code -b "$JAR" "$BASE/api/sstv")"
 check "SSTV rejects bad demod" 422 "$(code -X PUT -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
   -d '{"enabled":true,"channels":[{"label":"x","frequency_hz":145800000,"demod":"am","enabled":true}]}' "$BASE/api/sstv")"
@@ -109,6 +115,9 @@ check "viewer can't see rtl_433 devices" 403 "$(code -b "$VJAR" "$BASE/api/devic
 check "viewer sees APRS stations" 200 "$(code -b "$VJAR" "$BASE/api/devices?decoder=aprs")"
 check "viewer sees APRS config"   200 "$(code -b "$VJAR" "$BASE/api/aprs")"
 check "viewer sees APRS tracks"   200 "$(code -b "$VJAR" "$BASE/api/aprs/tracks")"
+check "viewer sees FT8 stations"  200 "$(code -b "$VJAR" "$BASE/api/devices?decoder=ft8")"
+check "viewer can't change FT8"   403 "$(code -X PUT -b "$VJAR" -H 'Content-Type: application/json' \
+  -d '{"enabled":false,"receiver_hz":14074000,"bands":[]}' "$BASE/api/ft8")"
 # --- milestone 4: SSTV is public too
 check "viewer sees SSTV config"   200 "$(code -b "$VJAR" "$BASE/api/sstv")"
 check "viewer sees SSTV gallery"  200 "$(code -b "$VJAR" "$BASE/api/events?decoder=sstv")"

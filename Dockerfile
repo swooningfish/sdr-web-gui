@@ -15,6 +15,8 @@ ARG RTL433_REF=25.12
 # mbelib-neo release it is tested with).
 ARG MBELIB_NEO_REF=v2.6.15
 ARG DSD_NEO_REF=v2.14.1
+# ft8_lib (FT8 decoding), built into tools/ft8d. No recent release: a commit.
+ARG FT8_LIB_REF=9fec6ca39886edbf96f4f5e71edc76da5074e871
 # ffmpeg, cut down to decoding DAB audio (DAB+ AAC as LOAS/LATM, MP2) to PCM.
 # The distro package would add ~480 MB; this is a few MB, without libraries.
 ARG FFMPEG_REF=n7.1
@@ -77,6 +79,17 @@ RUN git clone --depth 1 --branch "$DSD_NEO_REF" https://github.com/arancormonk/d
  && cmake --build /src/dsd-neo/build -j"$(nproc)" \
  && cmake --install /src/dsd-neo/build
 
+# ---------------------------------------------------------------- ft8d
+FROM rtlsdr AS ft8
+ARG FT8_LIB_REF
+RUN git clone https://github.com/kgoba/ft8_lib /src/ft8_lib \
+ && cd /src/ft8_lib \
+ && git checkout "$FT8_LIB_REF"
+COPY tools/ft8d /src/ft8d
+RUN cd /src/ft8_lib \
+ && gcc -O3 -DHAVE_STPCPY -I. -s -o /usr/local/bin/ft8d /src/ft8d/ft8d.c \
+      ft8/*.c common/monitor.c fft/*.c -lm
+
 # ---------------------------------------------------------------- ffmpeg
 # Just what DAB listening needs; LGPL, run as a separate process by sdrd.
 FROM debian:bookworm-slim AS ffmpeg
@@ -122,6 +135,7 @@ RUN ldconfig \
  && chown sdrd:sdrd /data
 COPY --from=rtl433 /usr/local/bin/rtl_433 /usr/local/bin/rtl_433
 COPY --from=dsd /opt/dsd/bin/dsd-neo /usr/local/bin/dsd-neo
+COPY --from=ft8 /usr/local/bin/ft8d /usr/local/bin/ft8d
 COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=build /sdrd /usr/local/bin/sdrd
 COPY --from=web /web/dist /app/web

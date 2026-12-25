@@ -4,6 +4,7 @@
   import AdsbSettings from './AdsbSettings.svelte';
   import ExtraReceivers from './ExtraReceivers.svelte';
   import DecoderSettings from './DecoderSettings.svelte';
+  import Ft8Settings from './Ft8Settings.svelte';
   import AprsSettings from './AprsSettings.svelte';
   import SstvSettings from './SstvSettings.svelte';
   import MeshSettings from './MeshSettings.svelte';
@@ -34,6 +35,7 @@
   const DECODER_TABS: { id: DecoderTab; label: string }[] = [
     { id: 'ism', label: 'ISM (rtl_433)' },
     { id: 'aprs', label: 'APRS' },
+    { id: 'ft8', label: 'FT8' },
     { id: 'sstv', label: 'SSTV' },
     { id: 'mesh', label: 'Mesh' },
   ];
@@ -94,6 +96,8 @@
           <DecoderSettings {radio} />
         {:else if decoderTab === 'aprs'}
           <AprsSettings {radio} />
+        {:else if decoderTab === 'ft8'}
+          <Ft8Settings {radio} />
         {:else if decoderTab === 'sstv'}
           <SstvSettings {radio} />
         {:else}

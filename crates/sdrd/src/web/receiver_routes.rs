@@ -1,4 +1,4 @@
-//! Extra receivers for Mesh, Sensors and APRS (Settings → Receiver).
+//! Extra receivers for Mesh, Sensors, APRS and FT8 (Settings → Receiver).
 
 use axum::extract::{Path, State};
 use axum::Json;

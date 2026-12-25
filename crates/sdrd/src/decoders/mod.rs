@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 
 pub mod aprs;
 pub mod burst;
+pub mod ft8;
 pub mod rtl433;
 pub mod sstv;
 

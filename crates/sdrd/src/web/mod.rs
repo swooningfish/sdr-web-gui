@@ -22,6 +22,7 @@ use crate::mesh::MeshHandle;
 use crate::auth::{self, RateLimiter, Role, Session};
 use crate::config::Config;
 use crate::decoders::aprs::AprsHandle;
+use crate::decoders::ft8::Ft8Handle;
 use crate::decoders::rtl433::Rtl433Handle;
 use crate::decoders::sstv::SstvHandle;
 use crate::events::EventFeed;
@@ -32,6 +33,7 @@ use crate::scheduler::SchedulerHandle;
 mod adsb_routes;
 mod mesh_routes;
 mod aprs_routes;
+mod ft8_routes;
 mod auth_routes;
 mod bookmark_routes;
 mod car_routes;
@@ -60,6 +62,7 @@ pub struct AppState {
     pub limiter: Arc<Mutex<RateLimiter>>,
     pub rtl433: Rtl433Handle,
     pub aprs: AprsHandle,
+    pub ft8: Ft8Handle,
     pub sstv: SstvHandle,
     /// Live SSTV rows (binary frames) for WebSocket clients.
     pub sstv_rows_tx: broadcast::Sender<Bytes>,
@@ -71,7 +74,7 @@ pub struct AppState {
     pub mqtt: Option<MqttHandle>,
     pub adsb: AdsbHandle,
     pub mesh: MeshHandle,
-    /// Extra receivers for Mesh, Sensors and APRS.
+    /// Extra receivers for Mesh, Sensors, APRS and FT8.
     pub receivers: crate::receivers::Receivers,
     pub scan: crate::scan::ScanHandle,
 }
@@ -138,6 +141,7 @@ pub fn router(state: AppState) -> Router {
         .route("/decoders/rtl_433/distance", axum::routing::put(sensors::set_distance))
         .route("/decoders/rtl_433/check", post(sensors::check_spec))
         .route("/aprs", get(aprs_routes::get_config).put(aprs_routes::set_config))
+        .route("/ft8", get(ft8_routes::get_config).put(ft8_routes::set_config))
         .route("/aprs/tracks", get(aprs_routes::tracks))
         .route("/adsb", get(adsb_routes::get).put(adsb_routes::set_config))
         .route("/adsb/aircraft", get(adsb_routes::aircraft))

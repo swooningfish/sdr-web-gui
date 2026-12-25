@@ -20,6 +20,7 @@
     { name: 'Dashboard', text: 'Tiles for the sensors you care about most. Drag to reorder.' },
     { name: 'Sensors', text: 'Everything rtl_433 has decoded (TPMS, weather stations, meters…), with history, raw packets and an estimated distance.' },
     { name: 'APRS', text: 'Position reports and messages decoded by Direwolf, on a map and in a list.' },
+    { name: 'FT8', text: 'Weak-signal amateur stations from around the world, with signal reports, distances and a map.' },
     { name: 'Aircraft', text: 'ADS-B aircraft on a map or globe, with the receiver’s range.' },
     { name: 'Mesh', text: 'Meshtastic and MeshCore nodes and messages heard over LoRa.' },
     { name: 'Satellites', text: 'Upcoming passes, automatic pass recordings and decoded SSTV pictures (including ARISS events).' },

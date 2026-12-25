@@ -7,7 +7,7 @@
 //!
 //! sdrd can run several receivers: the main one (spectrum, audio, decoders)
 //! and optional extra dongles, each kept on the band of one decoder: 1090 MHz
-//! for ADS-B, or Mesh, Sensors (rtl_433) or APRS (see [`crate::receivers`]).
+//! for ADS-B, or Mesh, Sensors (rtl_433) APRS or FT8 (see [`crate::receivers`]).
 //! They share a [`Registry`], so the same dongle can't be opened by two.
 
 use std::collections::HashMap;
@@ -42,6 +42,7 @@ pub enum Role {
     Mesh,
     Sensors,
     Aprs,
+    Ft8,
 }
 
 impl Role {
@@ -53,6 +54,7 @@ impl Role {
             Role::Mesh => "Mesh",
             Role::Sensors => "Sensors",
             Role::Aprs => "APRS",
+            Role::Ft8 => "FT8",
         }
     }
     fn thread(self) -> &'static str {
@@ -62,6 +64,7 @@ impl Role {
             Role::Mesh => "radio-mesh",
             Role::Sensors => "radio-sensors",
             Role::Aprs => "radio-aprs",
+            Role::Ft8 => "radio-ft8",
         }
     }
 }

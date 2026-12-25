@@ -20,6 +20,10 @@ use crate::mqtt::MqttHandle;
 /// digipeater path differs between copies of one packet).
 const LEVEL_FIELDS: &[&str] = &["rssi", "snr", "noise", "freq", "freq1", "freq2", "mod", "path", "raw"];
 
+/// Longest FT8 messages are kept (days): a busy band brings over 100,000 a
+/// day. The stations themselves are kept as long as any other device.
+const FT8_DAYS: i64 = 3;
+
 /// Window in which an identical message from the same device is a repeat:
 /// sensors send bursts; APRS packets come back via digipeaters for a while.
 fn dedupe_window(decoder: &str) -> Duration {
@@ -34,6 +38,7 @@ fn dedupe_window(decoder: &str) -> Duration {
 /// sensors) is shown to admins only unless configured otherwise.
 pub fn is_public(decoder: &str) -> bool {
     decoder == crate::decoders::aprs::NAME
+        || decoder == crate::decoders::ft8::NAME
         || decoder == crate::decoders::sstv::NAME
         || decoder == crate::scheduler::PASSES
 }
@@ -408,7 +413,7 @@ pub async fn recent_events(db: &SqlitePool, decoder: Option<&str>, limit: i64) -
 
 /// Delete events older than `days`, and untracked devices not heard since.
 /// Tracked sensors keep their readings for `sensor_days` instead, for
-/// long-range charts. SSTV images and pass recordings are kept until deleted
+/// long-range charts, and FT8 messages go after `FT8_DAYS`. SSTV images and pass recordings are kept until deleted
 /// by hand.
 pub async fn purge(db: &SqlitePool, days: i64, sensor_days: i64) -> Result<(u64, u64)> {
     let now = db::now_ms();
@@ -431,11 +436,16 @@ pub async fn purge(db: &SqlitePool, days: i64, sensor_days: i64) -> Result<(u64,
     .bind(crate::decoders::rtl433::NAME)
     .execute(db)
     .await?;
+    let f = sqlx::query("DELETE FROM events WHERE ts < ?1 AND device_id IN (SELECT id FROM devices WHERE decoder = ?2)")
+        .bind(now - days.min(FT8_DAYS) * 86_400_000)
+        .bind(crate::decoders::ft8::NAME)
+        .execute(db)
+        .await?;
     let d = sqlx::query("DELETE FROM devices WHERE last_seen < ? AND tracked = 0 AND decoder NOT IN ('sstv', 'passes')")
         .bind(cutoff)
         .execute(db)
         .await?;
-    Ok((e.rows_affected() + s.rows_affected(), d.rows_affected()))
+    Ok((e.rows_affected() + s.rows_affected() + f.rows_affected(), d.rows_affected()))
 }
 
 /// (id, device_id, ts, freq_hz, rssi, snr, data, rx, burst, decoder)
@@ -673,6 +683,29 @@ mod tests {
         assert_eq!(fingerprint(&a.data), fingerprint(&b.data));
         let flex = ev(json!({"model":"TPMS","count":1,"num_rows":1}));
         assert_eq!(identity(&flex).0, "rtl_433:TPMS::");
+    }
+
+    #[tokio::test]
+    async fn ft8_messages_go_sooner_than_the_rest() {
+        let dir = std::env::temp_dir().join(format!("sdrd-ft8-purge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.db");
+        let _ = std::fs::remove_file(&path);
+        let db = db::open(&path).await.unwrap();
+        let old = db::now_ms() - (FT8_DAYS + 1) * 86_400_000;
+        for decoder in ["ft8", "aprs"] {
+            for ts in [old, db::now_ms()] {
+                let v = json!({"model": decoder, "id": "K1ABC", "ts": ts});
+                let mut ev = DecodedEvent::new(decoder, None, v.as_object().unwrap().clone());
+                ev.ts_ms = ts;
+                store(&db, &ev).await.unwrap();
+            }
+        }
+        assert_eq!(purge(&db, 30, 30).await.unwrap(), (1, 0));
+        assert_eq!(recent_events(&db, Some("ft8"), 10).await.unwrap().len(), 1);
+        assert_eq!(recent_events(&db, Some("aprs"), 10).await.unwrap().len(), 2);
+        assert_eq!(list_devices(&db, Some("ft8"), 10).await.unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

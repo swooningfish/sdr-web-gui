@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, type ExtraReceiver, type ExtraReceiverDevice } from '../lib/api';
+  import { directSampling } from '../lib/coverage';
   import { formatMHz } from '../lib/format';
 
   let { rx, onchange, heading }: { rx: ExtraReceiver; onchange: () => Promise<void>; heading?: string } = $props();
@@ -8,6 +9,7 @@
     mesh: 'Kept near 869.575 MHz for Meshtastic and MeshCore.',
     sensors: 'Kept on the rtl_433 frequency (Settings → Decoders) for weather stations, sensors and TPMS.',
     aprs: 'Kept on the APRS channels (Settings → Decoders), including the ISS downlink.',
+    ft8: 'Kept on one amateur band (Settings → Decoders → FT8), so it hears FT8 around the clock.',
   };
   // R820T/R828D steps, offered before a dongle has reported its own.
   const COMMON_GAINS = [0, 9.7, 19.7, 29.7, 37.2, 40.2, 42.1, 43.4, 44.5, 48, 49.6];
@@ -46,6 +48,8 @@
   });
 
   const selectedId = $derived(rx.selected ?? 'off');
+  /** On HF by direct sampling the tuner is bypassed, so its gain does nothing. */
+  const direct = $derived(rx.dedicated && directSampling(rx.state));
   const gains = $derived(rx.state.gains_db.length ? rx.state.gains_db : COMMON_GAINS);
 
   async function act(f: () => Promise<unknown>) {
@@ -106,7 +110,12 @@
     </p>
     <form class="grid" onsubmit={save}>
       <label for="rx-{rx.use}-gain">Gain</label>
-      <select id="rx-{rx.use}-gain" bind:value={gain} disabled={busy}>
+      <select
+        id="rx-{rx.use}-gain"
+        bind:value={gain}
+        disabled={busy || direct}
+        title={direct ? 'No gain control on HF: the tuner is bypassed (direct sampling)' : undefined}
+      >
         <option value="auto">Auto (tuner AGC)</option>
         {#each gains as g (g)}
           <option value={String(g)}>{g.toFixed(1)} dB</option>

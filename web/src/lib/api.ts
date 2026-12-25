@@ -284,7 +284,7 @@ export interface AdsbDevice extends Omit<SdrDevice, 'supported'> {
 }
 
 /** Decoders that can have a receiver of their own. */
-export type ReceiverUse = 'mesh' | 'sensors' | 'aprs';
+export type ReceiverUse = 'mesh' | 'sensors' | 'aprs' | 'ft8';
 
 export interface ReceiverSettings {
   gain_db: number | null;
@@ -292,7 +292,7 @@ export interface ReceiverSettings {
   bias_tee: boolean;
 }
 
-/** An extra receiver for Mesh, Sensors or APRS. */
+/** An extra receiver for Mesh, Sensors, APRS or FT8. */
 export interface ExtraReceiver {
   use: ReceiverUse;
   label: string;
@@ -429,6 +429,34 @@ export interface AprsChannelStatus extends AprsChannel {
   running: boolean;
   packets: number;
   error: string | null;
+}
+
+export interface Ft8Band {
+  label: string;
+  frequency_hz: number;
+  enabled: boolean;
+}
+
+export interface Ft8Config {
+  enabled: boolean;
+  bands: Ft8Band[];
+  /** The band FT8's own receiver stays on, if it has one. */
+  receiver_hz: number;
+}
+
+export interface Ft8Info {
+  config: Ft8Config;
+  status: {
+    enabled: boolean;
+    bands: (Ft8Band & { in_band: boolean; messages: number; last_count: number | null; last_slot: number | null })[];
+    error: string | null;
+    /** How late stations seem by the server's clock (s); null until known. */
+    clock_offset: number | null;
+  };
+  /** FT8 has a dongle of its own, rather than using the main receiver. */
+  own_receiver: boolean;
+  receiver: RadioState;
+  map_tiles: string;
 }
 
 export interface AprsInfo {
@@ -916,6 +944,10 @@ export const api = {
   clearHistory: (id: number) => req<Device>('POST', `/devices/${id}/clear-history`),
   events: (limit = 100, decoder?: string) =>
     req<EventRow[]>('GET', `/events?limit=${limit}${decoder ? `&decoder=${decoder}` : ''}`),
+  ft8: () => req<Ft8Info>('GET', '/ft8'),
+  setFt8: (config: Ft8Config) => req<{ config: Ft8Config }>('PUT', '/ft8', config),
+  /** The stations heard most recently. */
+  ft8Stations: () => req<Device[]>('GET', '/devices?decoder=ft8&limit=2000'),
   aprs: () => req<AprsInfo>('GET', '/aprs'),
   setAprs: (config: AprsConfig) => req<{ config: AprsConfig }>('PUT', '/aprs', config),
   sstv: () => req<SstvInfo>('GET', '/sstv'),

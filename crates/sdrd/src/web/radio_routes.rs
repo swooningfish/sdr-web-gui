@@ -54,6 +54,9 @@ fn features(state: &AppState) -> Vec<Feature> {
     for c in a.channels {
         out.push(Feature { group: "APRS", label: c.label, freq_hz: c.frequency_hz, enabled: a.enabled && c.enabled });
     }
+    // Just the one band it would have a receiver for: there are a dozen.
+    let f = state.ft8.config();
+    out.push(Feature { group: "FT8", label: f.receiver_label(), freq_hz: f.receiver_hz, enabled: f.enabled });
     let s = state.sstv.config();
     for c in s.channels {
         out.push(Feature { group: "SSTV", label: c.label, freq_hz: c.frequency_hz, enabled: s.enabled && c.enabled });

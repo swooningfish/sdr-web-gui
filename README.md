@@ -302,7 +302,7 @@ rtl_433 runs inside the container and is fed from sdrd's own IQ stream: sdrd cut
 around the rtl_433 frequency (433.92 MHz by default) out of whatever the dongle is tuned to.
 So it decodes whenever 433.92 MHz is inside the tuned band. With one dongle that means the ISM
 preset, or the ISM step of **rotation** (see [Passes and scheduling](#passes-and-scheduling)).
-With a spare dongle, see [Extra receivers](#extra-receivers-mesh-sensors-aprs).
+With a spare dongle, see [Extra receivers](#extra-receivers-mesh-sensors-aprs-ft8).
 
 - **Sensors** tab: every device heard, latest readings, signal, a live feed, and per-device
   history with charts (1 h / 24 h / 7 days). Repeats of the same transmission are merged.
@@ -387,18 +387,43 @@ alongside ISS SSTV on 145.800.
 All need an antenna suited to HF. Over rtl_tcp the dongle's name isn't sent, so a v5 there is
 treated as one of the others.
 
-## Extra receivers (Mesh, Sensors, APRS)
+## FT8
 
-Mesh, Sensors (rtl_433) and APRS normally decode from the main receiver, so they only hear
-anything while it's tuned to their band. Under **Settings → Receiver → Mesh, Sensors and APRS
-receivers** each can be given a spare dongle (USB, rtl_tcp, or a simulated one) instead. It
+FT8 is a weak-signal amateur mode: stations around the world send short messages in 15-second
+slots, on one frequency per band. sdrd decodes every band that falls inside the tuned capture
+(160 m to 2 m; pick them under **Settings → Decoders → FT8**). The **FT8** page shows the
+stations on a map, with signal reports, distance and direction, and a log of the messages.
+
+- **To listen:** tune to a band from the FT8 page, or give FT8 a spare dongle and it stays on
+  one band around the clock (see [Extra receivers](#extra-receivers-mesh-sensors-aprs-ft8)).
+  Below 24 MHz that has to be a NESDR SMArt v5 or a Blog V4; a dongle that needs direct
+  sampling set by hand only works as the main receiver.
+- **The clock matters:** slots follow the system clock, which must be right to about a second
+  (NTP). If nothing decodes on a busy band, check that first.
+- **Positions** come from the four-character locator that stations send, usually when calling
+  CQ: the marker is the middle of a square about 100 km across. Stations that haven't sent one
+  are only listed. Distances need the station location (Settings → Passes).
+- **Signal reports** are the SNR in 2.5 kHz, as in WSJT-X; it decodes down to about −19 dB.
+- Messages are kept for 3 days (a busy band brings over 100,000 a day), and stations for the
+  event retention period.
+
+Decoding is done by `ft8d` ([tools/ft8d](tools/ft8d/ft8d.c)), a small wrapper around
+[ft8_lib](https://github.com/kgoba/ft8_lib) (MIT), run as a separate process.
+The simulator has stations on 7.074 and 14.074 MHz.
+
+## Extra receivers (Mesh, Sensors, APRS, FT8)
+
+Mesh, Sensors (rtl_433), APRS and FT8 normally decode from the main receiver, so they only hear
+anything while it's tuned to their band. Under **Settings → Receiver → Mesh, Sensors, APRS
+and FT8 receivers** each can be given a spare dongle (USB, rtl_tcp, or a simulated one) instead. It
 stays on that decoder's band and follows its settings, with its own gain, PPM and bias-T. The
 APRS one can also be chosen under **Settings → Decoders → APRS** (or **Choose receiver** on
-the APRS page):
+the APRS page), and FT8's under **Settings → Decoders → FT8**:
 
 - **Mesh**: 869.575 MHz at 1 MS/s, which covers every preset.
 - **Sensors**: the rtl_433 frequency plus 250 kHz (clear of the DC spike) at 1 MS/s.
 - **APRS**: between the enabled channels at 2 MS/s (144.800 and the ISS's 145.825 both fit).
+- **FT8**: the band chosen in its settings (20 m by default) at 1 MS/s.
 
 If that dongle drops out, the decoder goes back to the main receiver until it's back. A USB or
 rtl_tcp dongle can only be used by one receiver at a time; the simulated ones can be shared.
@@ -465,7 +490,7 @@ admins only, and what a node sends on a private channel doesn't update the node 
 and messages are kept as long as other events.
 
 A spare dongle can be kept on 869 MHz for Mesh: see
-[Extra receivers](#extra-receivers-mesh-sensors-aprs).
+[Extra receivers](#extra-receivers-mesh-sensors-aprs-ft8).
 
 ### MeshCore observer (LetsMesh)
 
