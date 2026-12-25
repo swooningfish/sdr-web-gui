@@ -120,7 +120,7 @@ pub const SAMPLE_RATES: &[u32] = &[
 ];
 /// Widest span any supported tuner covers (HF direct sampling up to E4000).
 /// What a particular device can reach is narrower: see [`tuner_ranges`].
-pub const MIN_FREQ_HZ: u64 = 500_000;
+pub const MIN_FREQ_HZ: u64 = 100_000;
 pub const MAX_FREQ_HZ: u64 = 2_200_000_000;
 
 /// A continuous span of frequencies a device can tune, inclusive.
@@ -140,7 +140,40 @@ impl FreqRange {
 }
 
 /// HF reception by sampling the antenna directly (V3-style dongles).
-pub const HF_DIRECT: FreqRange = FreqRange::khz(500, 28_800);
+pub const HF_DIRECT: FreqRange = FreqRange::khz(100, 28_800);
+
+/// What's special about a dongle, from its USB product string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Model {
+    /// The antenna is wired to the ADC's Q branch as well, for HF. The
+    /// rtl-sdr-blog driver samples it directly below 24 MHz by itself, as
+    /// long as direct sampling isn't set by hand.
+    pub hf_auto: bool,
+    /// It may have a bias-T that can be switched (most don't say).
+    pub has_bias_tee: bool,
+}
+
+impl Model {
+    pub const UNKNOWN: Model = Model { hf_auto: false, has_bias_tee: true };
+
+    pub fn of(product: &str) -> Model {
+        if product.to_ascii_lowercase().contains("nesdr smart v5") {
+            Model { hf_auto: true, has_bias_tee: false }
+        } else {
+            Model::UNKNOWN
+        }
+    }
+
+    /// Drop settings that don't apply (e.g. left from another dongle).
+    pub fn fit(&self, s: &mut RadioSettings) {
+        if self.hf_auto {
+            s.direct_sampling = 0;
+        }
+        if !self.has_bias_tee {
+            s.bias_tee = false;
+        }
+    }
+}
 
 /// What a tuner chip can receive. `product` is the USB product string: the
 /// RTL-SDR Blog V4 pairs an R828D with an HF upconverter that the
@@ -148,6 +181,8 @@ pub const HF_DIRECT: FreqRange = FreqRange::khz(500, 28_800);
 pub fn tuner_ranges(tuner: &str, product: &str) -> Vec<FreqRange> {
     match tuner {
         "R828D" if product.contains("V4") => vec![FreqRange::khz(500, 1_766_000)],
+        // HF by direct sampling, then the tuner: no gap between them.
+        "R820T/R860" if Model::of(product).hf_auto => vec![FreqRange::khz(100, 1_766_000)],
         "R820T/R860" | "R828D" => vec![FreqRange::khz(24_000, 1_766_000)],
         "E4000" => vec![FreqRange::khz(52_000, 1_100_000), FreqRange::khz(1_250_000, 2_200_000)],
         "FC0012" => vec![FreqRange::khz(22_000, 948_600)],
@@ -321,6 +356,10 @@ pub struct RadioState {
     pub tuner: Option<String>,
     /// What the selected device can receive; empty = unknown.
     pub ranges: Vec<FreqRange>,
+    /// It switches to direct sampling below 24 MHz by itself.
+    pub hf_auto: bool,
+    /// False when the device is known to have no switchable bias-T.
+    pub has_bias_tee: bool,
     pub settings: RadioSettings,
     pub gains_db: Vec<f32>,
     pub sample_rates: &'static [u32],
@@ -425,6 +464,8 @@ impl SourceCtx {
             st.device = None;
             st.tuner = None;
             st.ranges = Vec::new();
+            st.hf_auto = false;
+            st.has_bias_tee = true;
             st.gains_db = Vec::new();
             st.error = None;
         });
@@ -441,8 +482,18 @@ impl SourceCtx {
             st.device = None;
             st.tuner = None;
             st.ranges = Vec::new();
+            st.hf_auto = false;
+            st.has_bias_tee = true;
             st.gains_db = Vec::new();
             st.error = None;
+        });
+    }
+
+    /// Publish what's special about the open device.
+    pub fn set_model(&self, m: Model) {
+        self.update_state(|st| {
+            st.hf_auto = m.hf_auto;
+            st.has_bias_tee = m.has_bias_tee;
         });
     }
 
@@ -481,7 +532,13 @@ impl RadioHandle {
             return Err("this source cannot be retuned".into());
         }
         let mut desired = self.desired.lock().unwrap();
-        let next = desired.apply_patch(patch)?;
+        let mut next = desired.apply_patch(patch)?;
+        if self.state_rx.borrow().hf_auto {
+            next.direct_sampling = 0;
+        } else if patch.center_hz.is_some() && patch.direct_sampling.is_none() && !HF_DIRECT.contains(next.center_hz) {
+            // Left HF: with direct sampling still on, nothing would be heard.
+            next.direct_sampling = 0;
+        }
         if patch.center_hz.is_some() || patch.direct_sampling.is_some() {
             let ranges = self.state_rx.borrow().ranges.clone();
             let hf = next.direct_sampling != 0 && HF_DIRECT.contains(next.center_hz);
@@ -743,6 +800,8 @@ pub fn spawn(
         device: None,
         tuner: None,
         ranges: Vec::new(),
+        hf_auto: false,
+        has_bias_tee: true,
         settings: settings.clone(),
         gains_db: Vec::new(),
         sample_rates: SAMPLE_RATES,
@@ -871,6 +930,24 @@ mod tests {
         assert!(covers(&[], 1));
         assert_eq!(describe_ranges(&fc), "146–308, 438–924 MHz");
         assert_eq!(describe_ranges(&tuner_ranges("FC0012", "")), "22–948.6 MHz");
+    }
+
+    #[test]
+    fn nesdr_smart_v5_has_hf_and_no_bias_tee() {
+        let m = Model::of("NESDR SMArt v5");
+        assert_eq!(m, Model { hf_auto: true, has_bias_tee: false });
+        let r = tuner_ranges("R820T/R860", "NESDR SMArt v5");
+        assert!(covers(&r, 100_000) && covers(&r, 7_100_000) && covers(&r, 24_000_000) && covers(&r, 1_090_000_000));
+        assert_eq!(describe_ranges(&r), "0.1–1766 MHz");
+        // Settings left from another dongle don't apply.
+        let mut s = RadioSettings { bias_tee: true, direct_sampling: 2, ..base() };
+        m.fit(&mut s);
+        assert_eq!(s, base());
+        // Others, including older NESDRs, are as before.
+        for p in ["RTL2838UHIDIR", "NESDR SMArt", "NESDR SMArt v4"] {
+            assert_eq!(Model::of(p), Model::UNKNOWN);
+            assert!(!covers(&tuner_ranges("R820T/R860", p), 7_100_000));
+        }
     }
 
     #[test]

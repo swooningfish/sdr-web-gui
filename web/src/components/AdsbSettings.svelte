@@ -111,8 +111,10 @@
       </select>
       <label for="adsb-ppm">PPM correction</label>
       <input id="adsb-ppm" type="number" min="-200" max="200" step="1" bind:value={ppm} disabled={busy} />
-      <label for="adsb-bias">Bias-T (powers an LNA or filter)</label>
-      <input id="adsb-bias" type="checkbox" bind:checked={bias} disabled={busy} />
+      {#if receiver?.has_bias_tee ?? true}
+        <label for="adsb-bias">Bias-T (powers an LNA or filter)</label>
+        <input id="adsb-bias" type="checkbox" bind:checked={bias} disabled={busy} />
+      {/if}
       <span></span>
       <div><button type="submit" class="small primary" disabled={busy}>Save</button></div>
     </form>

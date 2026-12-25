@@ -375,6 +375,18 @@ alongside ISS SSTV on 145.800.
 - The map uses OpenStreetMap's tile server. Set `SDRD_MAP_TILE_URL` to use another one (the
   Content-Security-Policy follows it).
 
+## HF reception
+
+- **Nooelec NESDR SMArt v5:** recognised by its USB name. It tunes from 100 kHz, switching to
+  direct sampling below 24 MHz and back by itself. The tuner is bypassed there, so there's no gain
+  control on HF, and it has no bias-T.
+- **RTL-SDR Blog V4:** tunes from 500 kHz through its upconverter, with nothing to set.
+- **Others wired for it** (e.g. RTL-SDR Blog V3): set **Gain & settings → Direct sampling** to
+  **Q branch (HF)**, then tune. It turns off again when you tune above HF.
+
+All need an antenna suited to HF. Over rtl_tcp the dongle's name isn't sent, so a v5 there is
+treated as one of the others.
+
 ## Extra receivers (Mesh, Sensors, APRS)
 
 Mesh, Sensors (rtl_433) and APRS normally decode from the main receiver, so they only hear

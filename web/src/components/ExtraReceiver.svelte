@@ -114,8 +114,10 @@
       </select>
       <label for="rx-{rx.use}-ppm">PPM correction</label>
       <input id="rx-{rx.use}-ppm" type="number" min="-200" max="200" step="1" bind:value={ppm} disabled={busy} />
-      <label for="rx-{rx.use}-bias">Bias-T (powers an LNA or filter)</label>
-      <input id="rx-{rx.use}-bias" type="checkbox" bind:checked={bias} disabled={busy} />
+      {#if rx.state.has_bias_tee}
+        <label for="rx-{rx.use}-bias">Bias-T (powers an LNA or filter)</label>
+        <input id="rx-{rx.use}-bias" type="checkbox" bind:checked={bias} disabled={busy} />
+      {/if}
       <span></span>
       <div><button type="submit" class="small primary" disabled={busy}>Save</button></div>
     </form>

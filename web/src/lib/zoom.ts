@@ -37,7 +37,7 @@ export function fullRange(
 ): { lo: number; hi: number } {
   let lo = ranges.length ? Math.min(...ranges.map((r) => r.lo_hz)) : 24e6;
   const hi = ranges.length ? Math.max(...ranges.map((r) => r.hi_hz)) : 1766e6;
-  if (directSampling > 0) lo = Math.min(lo, 500e3);
+  if (directSampling > 0) lo = Math.min(lo, 100e3);
   return { lo: Math.max(100e3, Math.min(lo, winLo)), hi: Math.max(hi, winHi) };
 }
 

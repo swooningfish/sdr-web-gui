@@ -121,6 +121,41 @@ test('APRS can be given a receiver of its own', async ({ page }, info) => {
   }
 });
 
+test('a NESDR SMArt v5 tunes HF by itself', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-1920', 'state-changing test runs once');
+  const before = await (await page.request.get('/api/radio')).json();
+  test.skip(before.source !== 'synthetic', 'needs the simulated receiver');
+  const headers = await csrf(page);
+  const post = (path: string, data: object) => page.request.post(path, { headers, data });
+  const state = async () => (await page.request.get('/api/radio')).json();
+  try {
+    expect((await post('/api/radio/device', { id: 'sim-nesdr5' })).ok()).toBeTruthy();
+    await expect.poll(async () => (await state()).device_id).toBe('sim-nesdr5');
+    expect((await post('/api/radio', { center_hz: 7_100_000 })).ok()).toBeTruthy();
+    await openTab(page, 'Spectrum');
+    await openDrawer(page, /Gain & settings/);
+    const s = page.locator('#rx-settings');
+    await expect(s.getByText('Automatic below 24 MHz (on now)')).toBeVisible();
+    await expect(s.getByText('Covers 0.1–1766 MHz')).toBeVisible();
+    await expect(s.getByLabel('Gain', { exact: true })).toBeDisabled();
+    await expect(s.getByLabel(/^Bias-T/)).toHaveCount(0);
+    expect((await post('/api/radio', { center_hz: 145_300_000 })).ok()).toBeTruthy();
+    await expect(s.getByText('Automatic below 24 MHz (off now)')).toBeVisible();
+    await expect(s.getByLabel('Gain', { exact: true })).toBeEnabled();
+    // Other dongles still can't go there without direct sampling, which goes off again above HF.
+    await post('/api/radio/device', { id: 'sim-r820t' });
+    await expect.poll(async () => (await state()).device_id).toBe('sim-r820t');
+    expect((await post('/api/radio', { center_hz: 7_100_000 })).status()).toBe(400);
+    expect((await post('/api/radio', { center_hz: 7_100_000, direct_sampling: 2 })).ok()).toBeTruthy();
+    expect((await post('/api/radio', { center_hz: 145_300_000 })).ok()).toBeTruthy();
+    await expect.poll(async () => (await state()).settings.direct_sampling).toBe(0);
+  } finally {
+    await post('/api/radio/device', { id: before.device_id });
+    await expect.poll(async () => (await state()).device_id).toBe(before.device_id);
+    await post('/api/radio', { center_hz: before.settings.center_hz, sample_rate: before.settings.sample_rate });
+  }
+});
+
 test('profile page opens from the username and has the password form', async ({ page }) => {
   await page.locator('header button.user').click();
   await expect(page.getByRole('heading', { name: USER })).toBeVisible();

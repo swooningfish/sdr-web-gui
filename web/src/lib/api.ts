@@ -39,6 +39,10 @@ export interface RadioState {
   tuner: string | null;
   /** What the selected receiver can tune; empty = unknown. */
   ranges: FreqRange[];
+  /** It switches to direct sampling below 24 MHz by itself. */
+  hf_auto: boolean;
+  /** False when it's known to have no switchable bias-T. */
+  has_bias_tee: boolean;
   settings: RadioSettings;
   gains_db: number[];
   sample_rates: number[];

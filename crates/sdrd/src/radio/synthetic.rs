@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use super::{kind_of, sim_aircraft, sim_mesh, to_cu8, tuner_ranges, DeviceInfo, IqBlock, RadioSettings, SourceCtx};
+use super::{kind_of, sim_aircraft, sim_mesh, to_cu8, tuner_ranges, DeviceInfo, IqBlock, Model, RadioSettings, SourceCtx};
 use crate::config::SourceKind;
 use crate::aprs::ax25;
 use crate::audio::{cw, rds};
@@ -823,6 +823,7 @@ pub(super) struct SimDevice {
 pub(super) const DEVICES: &[SimDevice] = &[
     SimDevice { id: "sim-r820t", name: "Simulated RTL-SDR Blog V3", tuner: "R820T/R860" },
     SimDevice { id: "sim-v4", name: "Simulated RTL-SDR Blog V4", tuner: "R828D" },
+    SimDevice { id: "sim-nesdr5", name: "Simulated NESDR SMArt v5", tuner: "R820T/R860" },
     SimDevice { id: "sim-e4000", name: "Simulated E4000 dongle", tuner: "E4000" },
     SimDevice { id: "sim-fc2580", name: "Simulated FC2580 dongle", tuner: "FC2580" },
 ];
@@ -848,8 +849,11 @@ pub(super) fn devices(active: Option<&str>) -> Vec<DeviceInfo> {
         .collect()
 }
 
-fn select(ctx: &SourceCtx, s: &mut RadioSettings, id: &str) {
+fn select(ctx: &SourceCtx, s: &mut RadioSettings, id: &str) -> Model {
     let d = sim(id);
+    let model = Model::of(d.name);
+    model.fit(s);
+    ctx.set_model(model);
     let ranges = tuner_ranges(d.tuner, d.name);
     ctx.fit_to(s, &ranges);
     tracing::info!(device = d.name, "synthetic device selected");
@@ -863,13 +867,14 @@ fn select(ctx: &SourceCtx, s: &mut RadioSettings, id: &str) {
         st.settings = s.clone();
         st.error = None;
     });
+    model
 }
 
 /// Runs until a device of another kind is selected; returns its id.
 pub(super) fn run(ctx: &mut SourceCtx) -> String {
     let mut s = ctx.current();
     let first = ctx.device.clone();
-    select(ctx, &mut s, &first);
+    let mut model = select(ctx, &mut s, &first);
     tracing::info!("synthetic source running");
 
     let mut gen = SynthGen::new();
@@ -878,13 +883,14 @@ pub(super) fn run(ctx: &mut SourceCtx) -> String {
         let p = ctx.take();
         if let Some(n) = p.settings {
             s = n;
+            model.fit(&mut s);
             ctx.update_state(|st| st.settings = s.clone());
         }
         if let Some(id) = p.device {
             if kind_of(&id) != Some(SourceKind::Synthetic) {
                 return id;
             }
-            select(ctx, &mut s, &id);
+            model = select(ctx, &mut s, &id);
         }
         let n = (s.sample_rate as f64 * BLOCK_SECS) as usize;
         let data = gen.generate(s.center_hz, s.sample_rate, s.gain_db, n);

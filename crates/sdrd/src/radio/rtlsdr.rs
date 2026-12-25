@@ -13,7 +13,7 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Result};
 
 use super::{
-    block_len, kind_of, tuner_name, tuner_ranges, DeviceInfo, FreqRange, IqBlock, RadioSettings, RadioState,
+    block_len, kind_of, tuner_name, tuner_ranges, DeviceInfo, FreqRange, IqBlock, Model, RadioSettings, RadioState,
     SourceCtx,
 };
 use crate::config::SourceKind;
@@ -43,6 +43,8 @@ extern "C" {
     fn rtlsdr_get_tuner_gains(dev: *mut RtlSdrDev, gains: *mut c_int) -> c_int;
     fn rtlsdr_get_tuner_type(dev: *mut RtlSdrDev) -> c_int;
     fn rtlsdr_set_direct_sampling(dev: *mut RtlSdrDev, on: c_int) -> c_int;
+    fn rtlsdr_get_direct_sampling(dev: *mut RtlSdrDev) -> c_int;
+    fn rtlsdr_set_tuner_bandwidth(dev: *mut RtlSdrDev, bw: u32) -> c_int;
     fn rtlsdr_set_bias_tee(dev: *mut RtlSdrDev, on: c_int) -> c_int;
     fn rtlsdr_reset_buffer(dev: *mut RtlSdrDev) -> c_int;
     fn rtlsdr_read_sync(
@@ -60,6 +62,7 @@ struct Device {
     name: String,
     tuner: String,
     ranges: Vec<FreqRange>,
+    model: Model,
     gains_tenths: Vec<i32>,
 }
 
@@ -234,6 +237,7 @@ impl Device {
             index: u.index,
             name: u.name.clone(),
             ranges: tuner_ranges(&tuner, &u.product),
+            model: Model::of(&u.product),
             tuner,
             gains_tenths,
         })
@@ -244,10 +248,16 @@ impl Device {
         let changed = |f: fn(&RadioSettings) -> bool| prev.map_or(true, |p| f(p) != f(s));
         let d = self.dev;
         unsafe {
+            // Direct sampling now: set by hand, or by the driver itself below
+            // 24 MHz (R820T).
+            let was_direct = rtlsdr_get_direct_sampling(d) > 0;
+            // Turning it off tunes the tuner to the current frequency, which
+            // it can't reach if that's still on HF: move first, then.
+            let leaving = s.direct_sampling == 0 && prev.is_some_and(|p| p.direct_sampling != 0);
             if prev.map_or(true, |p| p.sample_rate != s.sample_rate) {
                 check(rtlsdr_set_sample_rate(d, s.sample_rate), "set sample rate")?;
             }
-            if prev.map_or(true, |p| p.direct_sampling != s.direct_sampling) {
+            if !leaving && prev.map_or(true, |p| p.direct_sampling != s.direct_sampling) {
                 check(rtlsdr_set_direct_sampling(d, s.direct_sampling as c_int), "set direct sampling")?;
             }
             if prev.map_or(true, |p| p.ppm != s.ppm) {
@@ -261,7 +271,18 @@ impl Device {
                 let f = u32::try_from(s.center_hz).map_err(|_| anyhow!("frequency too high"))?;
                 check(rtlsdr_set_center_freq(d, f), "set frequency")?;
             }
-            if prev.map_or(true, |p| p.gain_db != s.gain_db) {
+            if leaving {
+                check(rtlsdr_set_direct_sampling(d, 0), "set direct sampling")?;
+            }
+            let direct = rtlsdr_get_direct_sampling(d) > 0;
+            // Back on the tuner: the driver has reset it, losing its gain and
+            // its filter (0 = to suit the sample rate).
+            let reset = was_direct && !direct;
+            if reset {
+                check(rtlsdr_set_tuner_bandwidth(d, 0), "set tuner bandwidth")?;
+            }
+            // The tuner is bypassed, and asleep, while sampling directly.
+            if !direct && (reset || prev.map_or(true, |p| p.gain_db != s.gain_db)) {
                 match s.gain_db {
                     None => check(rtlsdr_set_tuner_gain_mode(d, 0), "enable AGC")?,
                     Some(g) => {
@@ -349,6 +370,8 @@ pub(super) fn run(ctx: &mut SourceCtx) -> String {
         };
         last_err = None;
         ctx.fit_to(&mut s, &dev.ranges);
+        dev.model.fit(&mut s);
+        ctx.set_model(dev.model);
         if let Err(e) = dev.apply(&s, None) {
             tracing::warn!("initial configuration failed: {e}");
             ctx.update_state(|st| st.error = Some(e.to_string()));
@@ -371,7 +394,8 @@ pub(super) fn run(ctx: &mut SourceCtx) -> String {
         let mut switching = false;
         loop {
             let p = ctx.take();
-            if let Some(n) = p.settings {
+            if let Some(mut n) = p.settings {
+                dev.model.fit(&mut n);
                 match dev.apply(&n, Some(&applied)) {
                     Ok(()) => {
                         applied = n.clone();

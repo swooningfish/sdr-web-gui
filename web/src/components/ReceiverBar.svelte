@@ -8,7 +8,7 @@
   import AudioMeter from './AudioMeter.svelte';
   import { api, type Profile, type RadioPatch, type RadioState, type SdrDevice } from '../lib/api';
   import { CHANNEL_STEP, DAB_CHANNELS, MODES, channelEdges, dabChannel, dabIndex, tunedHz, type AudioMode } from '../lib/audio';
-  import { describeRanges, unsupported } from '../lib/coverage';
+  import { describeRanges, directSampling, unsupported } from '../lib/coverage';
   import { fkeys, SLOTS } from '../lib/fkeys.svelte';
   import { formatMHz, formatRate, parseFrequency, PRESETS } from '../lib/format';
   import { PTY, type Listener, type VfoName } from '../lib/listener.svelte';
@@ -188,6 +188,8 @@
     if (g !== null && g !== undefined) lastGain = g;
   });
   const agc = $derived(!!radio && radio.settings.gain_db === null);
+  /** On HF by direct sampling the tuner is bypassed, so its gain does nothing. */
+  const direct = $derived(directSampling(radio));
   const gainLabels = $derived(gainOptions.map((g) => `${g.toFixed(1)} dB`));
   /** Where the gain knob points: the current gain, or the one it returns to from AGC. */
   const gainIndex = $derived.by(() => {
@@ -559,7 +561,7 @@
             <span class="dot" class:ok={radio.connected} class:bad={!radio.connected}></span>
             <span>CTR {formatMHz(radio.settings.center_hz, 3)}</span>
             <span>{formatRate(radio.settings.sample_rate)}</span>
-            <span>{radio.settings.gain_db === null ? 'AGC' : `${radio.settings.gain_db.toFixed(1)} dB`}</span>
+            <span>{direct ? 'HF direct' : radio.settings.gain_db === null ? 'AGC' : `${radio.settings.gain_db.toFixed(1)} dB`}</span>
             <span class="dev" title={radio.device ?? ''}>{radio.device ?? 'No device'}{radio.tuner ? ` · ${radio.tuner}` : ''}</span>
             {#if listen.on && rx.stats}
               <span class="stats">{rx.stats.playing ? `${Math.round(rx.stats.buffered * 1000)} ms` : 'buffering'} · {rx.kbps} kb/s</span>
@@ -597,8 +599,10 @@
               pushable
               pushed={agc}
               pushedText="AGC"
-              disabled={locked || !gainOptions.length}
-              title={locked
+              disabled={locked || direct || !gainOptions.length}
+              title={direct
+                ? 'No gain control on HF: the tuner is bypassed (direct sampling)'
+                : locked
                 ? 'Gain (an admin can change it)'
                 : agc
                   ? 'AGC on: click to pull the knob out and set the gain by hand'
@@ -969,7 +973,7 @@
             </select>
 
             <label for="gain">Gain</label>
-            <select id="gain" disabled={locked} value={gainValue} onchange={onGain}>
+            <select id="gain" disabled={locked || direct} value={gainValue} onchange={onGain}>
               <option value="auto">Auto (AGC)</option>
               {#each gainOptions as g (g)}
                 <option value={String(g)}>{g.toFixed(1)} dB</option>
@@ -989,25 +993,31 @@
             />
 
             <label for="ds">Direct sampling</label>
-            <select
-              id="ds"
-              disabled={locked}
-              value={radio.settings.direct_sampling}
-              onchange={(e) => apply({ direct_sampling: Number((e.currentTarget as HTMLSelectElement).value) })}
-            >
-              <option value={0}>Off</option>
-              <option value={1}>I branch</option>
-              <option value={2}>Q branch (HF)</option>
-            </select>
+            {#if radio.hf_auto}
+              <output id="ds" class="muted small-text">Automatic below 24 MHz ({direct ? 'on' : 'off'} now)</output>
+            {:else}
+              <select
+                id="ds"
+                disabled={locked}
+                value={radio.settings.direct_sampling}
+                onchange={(e) => apply({ direct_sampling: Number((e.currentTarget as HTMLSelectElement).value) })}
+              >
+                <option value={0}>Off</option>
+                <option value={1}>I branch</option>
+                <option value={2}>Q branch (HF)</option>
+              </select>
+            {/if}
 
-            <label for="bias">Bias-T (powers LNA)</label>
-            <input
-              id="bias"
-              type="checkbox"
-              disabled={locked}
-              checked={radio.settings.bias_tee}
-              onchange={(e) => apply({ bias_tee: (e.currentTarget as HTMLInputElement).checked })}
-            />
+            {#if radio.has_bias_tee}
+              <label for="bias">Bias-T (powers LNA)</label>
+              <input
+                id="bias"
+                type="checkbox"
+                disabled={locked}
+                checked={radio.settings.bias_tee}
+                onchange={(e) => apply({ bias_tee: (e.currentTarget as HTMLInputElement).checked })}
+              />
+            {/if}
 
             <label for="trim">S-meter trim</label>
             <span class="trim">

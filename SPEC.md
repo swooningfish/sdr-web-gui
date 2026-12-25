@@ -253,7 +253,7 @@ Key crates: `tokio`, `axum`, `rustfft`, `sqlx` (SQLite), `rumqttc`, `sgp4`,
 ## Added beyond the original plan
 Along the way (from requests during the build, and Greg's own commits):
 - **Receivers:** choose between several RTL-SDR dongles, with each tuner's frequency
-  coverage (R820T/R828D, Blog V4 with HF, E4000, FC0012/13, FC2580); features outside
+  coverage (R820T/R828D, Blog V4 and NESDR SMArt v5 with HF, E4000, FC0012/13, FC2580); features outside
   the selected device's range are shown as unavailable. Selectable source: USB, rtl_tcp or
   simulated, plus Docker USB passthrough.
 - **Sensors:** dashboard of pinned sensors (live cards with sparklines), visible
