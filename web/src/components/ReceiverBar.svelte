@@ -106,7 +106,9 @@
     const [lo, hi] = channelEdges(tunedHz(listen), listen.mode);
     dbfs = channelDbfs(f, lo, hi);
   }
-  const dbm = $derived(dbfs === null || !radio ? null : toDbm(dbfs, radio.settings.gain_db, trim));
+  /** On HF by direct sampling the tuner is bypassed, so its gain does nothing. */
+  const direct = $derived(directSampling(radio));
+  const dbm = $derived(dbfs === null || !radio ? null : toDbm(dbfs, radio.settings.gain_db, direct, trim));
   const s9 = $derived(s9Dbm(vhfScale, listen.hz));
 
   // ---- schedule (rotation profiles)
@@ -188,8 +190,6 @@
     if (g !== null && g !== undefined) lastGain = g;
   });
   const agc = $derived(!!radio && radio.settings.gain_db === null);
-  /** On HF by direct sampling the tuner is bypassed, so its gain does nothing. */
-  const direct = $derived(directSampling(radio));
   const gainLabels = $derived(gainOptions.map((g) => `${g.toFixed(1)} dB`));
   /** Where the gain knob points: the current gain, or the one it returns to from AGC. */
   const gainIndex = $derived.by(() => {

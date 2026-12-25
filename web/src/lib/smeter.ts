@@ -26,11 +26,11 @@ export function channelDbfs(f: WaterfallFrame, lo: number, hi: number): number |
 
 /**
  * Rough dBm at the antenna: an RTL-SDR's full scale is about −10 dBm at 0 dB
- * gain, less the tuner gain (AGC counted as 30 dB). `trim` is the user's
- * calibration.
+ * gain, less the tuner gain (AGC counted as 30 dB). With `direct` sampling
+ * (HF) the tuner is bypassed and adds none. `trim` is the user's calibration.
  */
-export function toDbm(dbfs: number, gainDb: number | null, trim: number): number {
-  return dbfs - (gainDb ?? 30) - 10 + trim;
+export function toDbm(dbfs: number, gainDb: number | null, direct: boolean, trim: number): number {
+  return dbfs - (direct ? 0 : (gainDb ?? 30)) - 10 + trim;
 }
 
 /** dBm at S9: −73 on HF (and in most receivers' meters), −93 above 30 MHz per IARU. */
