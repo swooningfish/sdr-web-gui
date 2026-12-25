@@ -59,13 +59,18 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates cmake build-essential pkg-config \
       libsndfile1-dev libssl-dev \
  && rm -rf /var/lib/apt/lists/*
+# Both projects download a pinned PFFFT commit from arancormonk/pffft, which has
+# been deleted. The original project still serves the same commits; CMake checks
+# the archives against the SHA-256 pinned in each project, so they are identical.
 RUN git clone --depth 1 --branch "$MBELIB_NEO_REF" https://github.com/arancormonk/mbelib-neo /src/mbelib-neo \
+ && sed -i 's#/arancormonk/pffft/#/marton78/pffft/#' /src/mbelib-neo/cmake/Pffft.cmake \
  && cmake -S /src/mbelib-neo -B /src/mbelib-neo/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/dsd \
  && cmake --build /src/mbelib-neo/build -j"$(nproc)" \
  && cmake --install /src/mbelib-neo/build
 # GCC 12 (bookworm) raises a false stringop-overflow warning that the project
 # builds with -Werror; tests are skipped.
 RUN git clone --depth 1 --branch "$DSD_NEO_REF" https://github.com/arancormonk/dsd-neo /src/dsd-neo \
+ && sed -i 's#/arancormonk/pffft/#/marton78/pffft/#' /src/dsd-neo/cmake/Pffft.cmake \
  && cmake -S /src/dsd-neo -B /src/dsd-neo/build -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_PREFIX_PATH=/opt/dsd -DCMAKE_INSTALL_PREFIX=/opt/dsd \
       -DCMAKE_C_FLAGS="-Wno-stringop-overflow -Wno-error=stringop-overflow" \
