@@ -412,7 +412,16 @@
       <Sensors bind:this={sensors} {isAdmin} {radio} />
     </div>
     <div hidden={view !== 'aprs'}>
-      <Aprs bind:this={aprs} {isAdmin} {radio} />
+      <Aprs
+        bind:this={aprs}
+        {isAdmin}
+        {radio}
+        onsettings={() => {
+          settingsTab = 'decoders';
+          decoderTab = 'aprs';
+          view = 'settings';
+        }}
+      />
     </div>
     <div hidden={view !== 'aircraft'}>
       <Aircraft

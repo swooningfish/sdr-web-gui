@@ -430,6 +430,10 @@ export interface AprsChannelStatus extends AprsChannel {
 export interface AprsInfo {
   config: AprsConfig;
   status: { enabled: boolean; audio_rate: number; channels: AprsChannelStatus[]; log: string[] };
+  /** APRS has a dongle of its own, rather than using the main receiver. */
+  own_receiver: boolean;
+  /** The receiver APRS is decoded from. */
+  receiver: RadioState;
   map_tiles: string;
 }
 

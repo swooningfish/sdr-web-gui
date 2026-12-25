@@ -2,7 +2,7 @@
   import { api, type ExtraReceiver, type ExtraReceiverDevice } from '../lib/api';
   import { formatMHz } from '../lib/format';
 
-  let { rx, onchange }: { rx: ExtraReceiver; onchange: () => Promise<void> } = $props();
+  let { rx, onchange, heading }: { rx: ExtraReceiver; onchange: () => Promise<void>; heading?: string } = $props();
 
   const HELP: Record<ExtraReceiver['use'], string> = {
     mesh: 'Kept near 869.575 MHz for Meshtastic and MeshCore.',
@@ -80,7 +80,7 @@
 </script>
 
 <div class="rx">
-  <h3>{rx.label}</h3>
+  <h3>{heading ?? rx.label}</h3>
   <p class="muted small-text">{HELP[rx.use]}</p>
   <div class="grid">
     <label for="rx-{rx.use}-dev">Receiver</label>

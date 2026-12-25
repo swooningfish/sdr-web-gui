@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, type AprsChannel, type AprsInfo, type RadioState } from '../lib/api';
+  import { api, type AprsChannel, type AprsInfo, type ExtraReceiver, type RadioState } from '../lib/api';
   import { unsupported } from '../lib/coverage';
   import { formatMHz, parseFrequency } from '../lib/format';
+  import ExtraReceiverRow from './ExtraReceiver.svelte';
 
   let { radio }: { radio: RadioState | null } = $props();
 
   let info = $state<AprsInfo | null>(null);
+  let rx = $state<ExtraReceiver | null>(null);
+  /** What APRS is decoded from: its own dongle, else the main receiver. */
+  const source = $derived(info?.own_receiver ? info.receiver : radio);
   let enabled = $state(true);
   let channels = $state<(Omit<AprsChannel, 'frequency_hz'> & { freq: string })[]>([]);
   let busy = $state(false);
@@ -24,16 +28,17 @@
     }));
   }
 
+  async function loadStatus() {
+    const [i, r] = await Promise.all([api.aprs(), api.receivers()]);
+    rx = r.receivers.find((x) => x.use === 'aprs') ?? null;
+    if (info) info = { ...info, status: i.status, own_receiver: i.own_receiver, receiver: i.receiver };
+  }
+
   onMount(() => {
     api.aprs().then(fill, (e) => (err = e instanceof Error ? e.message : String(e)));
-    const t = setInterval(async () => {
-      try {
-        const i = await api.aprs();
-        if (info) info = { ...info, status: i.status };
-      } catch {
-        /* ignore */
-      }
-    }, 5000);
+    const poll = () => loadStatus().catch(() => {});
+    poll();
+    const t = setInterval(poll, 5000);
     return () => clearInterval(t);
   });
 
@@ -68,14 +73,22 @@
   {#if !info}
     <p class="muted">{err ?? 'Loading…'}</p>
   {:else}
+    {#if rx}<ExtraReceiverRow {rx} heading="Receiver" onchange={loadStatus} />{/if}
+
+    <h3>Channels</h3>
     <form onsubmit={save}>
       <label class="check"><input type="checkbox" bind:checked={enabled} /> Enabled</label>
       <p class="muted small-text hint">
-        Each channel is decoded whenever its frequency is inside the tuned band (the VHF block covers 144.800 and
-        145.825 MHz together). Up to 4 channels.
+        {#if info.own_receiver}
+          APRS has a receiver of its own, which stays tuned to these channels.
+        {:else}
+          Each channel is decoded whenever its frequency is inside the main receiver's tuned band (the VHF block covers
+          144.800 and 145.825 MHz together).
+        {/if}
+        Up to 4 channels.
       </p>
       {#each channels as c, i (i)}
-        {@const why = unsupported(radio, parseFrequency(c.freq) ?? 0)}
+        {@const why = unsupported(source, parseFrequency(c.freq) ?? 0)}
         <div class="row" class:na-row={!!why}>
           <input type="checkbox" bind:checked={c.enabled} aria-label="Enable channel {i + 1}" />
           <input class="label" bind:value={c.label} maxlength="24" placeholder="Label" aria-label="Channel {i + 1} label" />
@@ -103,7 +116,7 @@
 
     <h3>Status</h3>
     {#each info.status.channels as c, i (i)}
-      {@const why = unsupported(radio, c.frequency_hz)}
+      {@const why = unsupported(source, c.frequency_hz)}
       <p class="small-text status" class:na-row={!!why}>
         <span class="dot" class:ok={c.running && c.in_band} class:bad={!!c.error}></span>
         {c.label} ({formatMHz(c.frequency_hz, 3)}):

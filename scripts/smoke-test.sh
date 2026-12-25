@@ -55,6 +55,16 @@ check "extra receivers"        200 "$(code -b "$JAR" "$BASE/api/receivers")"
 check "extra receiver devices" 200 "$(code -b "$JAR" "$BASE/api/receivers/sensors/devices")"
 check "unknown extra receiver" 400 "$(code -b "$JAR" "$BASE/api/receivers/nope/devices")"
 check "extra receiver bad gain" 400 "$(code -X PUT -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json'   -d '{"gain_db":99,"ppm":0,"bias_tee":false}' "$BASE/api/receivers/aprs/settings")"
+check "APRS on its own receiver" 200 "$(code -X POST -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+  -d '{"id":"sim-v4"}' "$BASE/api/receivers/aprs/device")"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  APRS=$(curl -s -b "$JAR" "$BASE/api/aprs")
+  grep -q '"own_receiver":true' <<<"$APRS" && break
+  sleep 0.5
+done
+grep -q '"own_receiver":true' <<<"$APRS" && grep -q '"device_id":"sim-v4"' <<<"$APRS"; check "APRS reports its receiver" 0 $?
+check "APRS back to the main receiver" 200 "$(code -X POST -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+  -d '{"id":"off"}' "$BASE/api/receivers/aprs/device")"
 check "APRS rejects 5 channels" 400 "$(code -X PUT -b "$JAR" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
   -d '{"enabled":true,"channels":[{"label":"a","frequency_hz":144800000,"enabled":true},{"label":"b","frequency_hz":144800000,"enabled":true},{"label":"c","frequency_hz":144800000,"enabled":true},{"label":"d","frequency_hz":144800000,"enabled":true},{"label":"e","frequency_hz":144800000,"enabled":true}]}' \
   "$BASE/api/aprs")"

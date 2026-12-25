@@ -10,9 +10,14 @@ use crate::decoders::aprs::{AprsConfig, NAME};
 use crate::events;
 
 pub async fn get_config(State(state): State<AppState>, _user: AuthUser) -> Json<Value> {
+    let rx = &state.receivers.aprs;
+    let in_use = rx.in_use().borrow().clone();
     Json(json!({
         "config": state.aprs.config(),
         "status": state.aprs.status(),
+        // The receiver APRS is decoded from: its own dongle, else the main one.
+        "own_receiver": rx.is_dedicated(),
+        "receiver": in_use,
         "map_tiles": state.cfg.map_tile_url,
     }))
 }

@@ -93,6 +93,34 @@ test('settings are split into tabs', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Change password' })).toHaveCount(0);
 });
 
+test('APRS can be given a receiver of its own', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-1920', 'state-changing test runs once');
+  const rx = async () => (await (await page.request.get('/api/receivers')).json()).receivers.find((r: any) => r.use === 'aprs');
+  const before = await rx();
+  test.skip(before.state.source !== 'synthetic' && before.selected !== 'off', 'APRS has a real receiver');
+  const devices = (await (await page.request.get('/api/receivers/aprs/devices')).json()).devices;
+  test.skip(!devices.some((d: any) => d.id === 'sim-v4'), 'needs the simulated receivers');
+  await openTab(page, 'APRS');
+  await page.getByRole('button', { name: 'Choose receiver' }).click();
+  await expect(page.getByRole('heading', { name: 'APRS decoder (Direwolf)' })).toBeVisible();
+  const pick = page.getByRole('combobox', { name: 'Receiver', exact: true });
+  try {
+    await pick.selectOption('sim-v4');
+    await expect(page.getByText(/Simulated RTL-SDR Blog V4 on 145\.\d+ MHz/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('APRS has a receiver of its own')).toBeVisible({ timeout: 15_000 });
+    expect((await rx()).dedicated).toBe(true);
+    await openTab(page, 'APRS');
+    await expect(page.getByText('Own receiver', { exact: true }).locator('visible=true')).toBeVisible({ timeout: 40_000 });
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  } finally {
+    const me = await (await page.request.get('/api/auth/me')).json();
+    await page.request.post('/api/receivers/aprs/device', {
+      headers: { 'X-CSRF-Token': me.csrf },
+      data: { id: before.selected ?? 'off' },
+    });
+  }
+});
+
 test('profile page opens from the username and has the password form', async ({ page }) => {
   await page.locator('header button.user').click();
   await expect(page.getByRole('heading', { name: USER })).toBeVisible();

@@ -19,7 +19,7 @@
   import TimeChart from './TimeChart.svelte';
   import { confirmAsk } from '../lib/confirm.svelte';
 
-  let { isAdmin, radio }: { isAdmin: boolean; radio: RadioState | null } = $props();
+  let { isAdmin, radio, onsettings }: { isAdmin: boolean; radio: RadioState | null; onsettings: () => void } = $props();
   const vhfWhy = $derived(unsupported(radio, 145_300_000));
 
   const WINDOWS = [
@@ -29,6 +29,8 @@
   ];
 
   let info = $state<AprsInfo | null>(null);
+  /** What APRS is decoded from: its own dongle, else the main receiver. */
+  const source = $derived(info?.own_receiver ? info.receiver : radio);
   let home = $state<Observer | null>(null);
   let stations = $state<Device[]>([]);
   let packets = $state<{ device: Device; event: EventRow }[]>([]);
@@ -205,7 +207,7 @@
       {#if info}
         <div class="channels small-text">
           {#each info.status.channels as c, i (i)}
-            {@const why = unsupported(radio, c.frequency_hz)}
+            {@const why = unsupported(source, c.frequency_hz)}
             <span
               class="pill"
               class:na={!!why}
@@ -215,7 +217,13 @@
               {c.label} {formatMHz(c.frequency_hz, 3)}{why ? ' · not supported by this SDR' : c.enabled ? (c.in_band ? '' : ' · idle') : ' · off'}
             </span>
           {/each}
-          {#if allIdle && isAdmin && radio?.can_tune && !vhfWhy}
+          {#if info.own_receiver}
+            <span class="pill" title={info.receiver.device ?? ''}>Own receiver</span>
+          {/if}
+          {#if isAdmin}
+            <button type="button" class="small" onclick={onsettings}>Choose receiver</button>
+          {/if}
+          {#if allIdle && !info.own_receiver && isAdmin && radio?.can_tune && !vhfWhy}
             <button type="button" class="small" onclick={tuneVhf}>Tune to VHF block</button>
           {/if}
         </div>

@@ -380,7 +380,9 @@ alongside ISS SSTV on 145.800.
 Mesh, Sensors (rtl_433) and APRS normally decode from the main receiver, so they only hear
 anything while it's tuned to their band. Under **Settings → Receiver → Mesh, Sensors and APRS
 receivers** each can be given a spare dongle (USB, rtl_tcp, or a simulated one) instead. It
-stays on that decoder's band and follows its settings, with its own gain, PPM and bias-T:
+stays on that decoder's band and follows its settings, with its own gain, PPM and bias-T. The
+APRS one can also be chosen under **Settings → Decoders → APRS** (or **Choose receiver** on
+the APRS page):
 
 - **Mesh**: 869.575 MHz at 1 MS/s, which covers every preset.
 - **Sensors**: the rtl_433 frequency plus 250 kHz (clear of the DC spike) at 1 MS/s.
