@@ -7,6 +7,9 @@ export default defineConfig({
   testDir: './tests',
   timeout: 60_000,
   retries: 0,
+  // Every test shares the one sdrd and its one radio, and some retune it: side
+  // by side they'd move it under each other.
+  workers: 1,
   reporter: [['list']],
   use: {
     baseURL: process.env.SDR_URL ?? 'http://localhost:8080',

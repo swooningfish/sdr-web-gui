@@ -77,8 +77,10 @@ test('a car shows its tyres, warnings and units', async ({ page }, info) => {
     await expect(card.locator('svg.vehicle')).toHaveAttribute('data-kind', 'van');
 
     // Every tyre gets a fresh reading within a transmission period or two
-    // (readings left from an earlier run are only faded, not missing).
+    // (readings left from an earlier run are only faded, not missing). A
+    // sensor not heard yet has level "none" and doesn't count as stale.
     for (const w of ['fl', 'fr', 'rl', 'rr', 'spare']) {
+      await expect(card.locator(`[data-wheel="${w}"]`)).not.toHaveAttribute('data-level', 'none', { timeout: 60_000 });
       await expect(card.locator(`[data-wheel="${w}"]`)).toHaveAttribute('data-stale', 'false', { timeout: 60_000 });
     }
     const rl = card.locator('[data-wheel="rl"]');
